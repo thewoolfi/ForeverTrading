@@ -592,10 +592,21 @@ end
 ---------------------------------------------------------------------------
 -- Tooltips
 ---------------------------------------------------------------------------
+-- body: a text, or a list of lines - each a text or { key, what it does } (the key in gold): one thing a line
 function UI.TipText(owner, title, body)
     GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
     GameTooltip:AddLine(title or "", 1, 1, 1)
-    if body then GameTooltip:AddLine(body, 0.75, 0.78, 0.82, true) end
+    if type(body) == "table" then
+        for _, line in ipairs(body) do
+            if type(line) == "table" then
+                GameTooltip:AddLine(FT.C("accent", line[1]) .. "   " .. line[2], 0.75, 0.78, 0.82, true)
+            else
+                GameTooltip:AddLine(line, 0.75, 0.78, 0.82, true)
+            end
+        end
+    elseif body then
+        GameTooltip:AddLine(body, 0.75, 0.78, 0.82, true)
+    end
     GameTooltip:Show()
 end
 
@@ -613,6 +624,15 @@ end
 -- shift-click links the item in chat, ctrl-click previews it
 function UI.ItemClick(itemID)
     if not itemID then return false end
+    -- Alt+click: the item into the calculator (its price)
+    if IsAltKeyDown and IsAltKeyDown() and FT.Calc then
+        FT.Calc.InsertItem(itemID)
+        return true
+    end
+    -- a plain click is ours (the item opens): the game's handler is for modified clicks only - Shift links it into
+    -- chat, Ctrl dresses up - and the addons hooked on it take whatever item they are given (TradeSkillMaster: into
+    -- its auction house search, while its window is open)
+    if not (IsModifiedClick and IsModifiedClick()) then return false end
     local _, _, _, _, link = FT.Item(itemID)
     if link and HandleModifiedItemClick then
         return HandleModifiedItemClick(link)
@@ -623,7 +643,8 @@ end
 ---------------------------------------------------------------------------
 -- Columns (shared by a header and the rows of a list)
 ---------------------------------------------------------------------------
--- cols = { { key, title, width = number | "fill", justify, sort } }
+-- cols = { { key, title, width = number | "fill", justify, sort, tip, alt = { sort, title, tip } } } - alt: a second
+-- title at the right end of the column that sorts by something else (the Item column: by name, or by type)
 function UI.LayoutColumns(cols, total, pad, gap)
     pad, gap = pad or 10, gap or 8
     local fixed, fills = 0, 0
@@ -666,15 +687,46 @@ function UI.Header(parent, cols, onSort)
             b:HookScript("OnLeave", function() GameTooltip:Hide() end)
         end
         h.cells[c.key] = b
+        if c.alt then
+            local a = CreateFrame("Button", nil, h)
+            a:SetHeight(24)
+            a:SetFrameLevel(b:GetFrameLevel() + 2)
+            a.text = UI.Text(a, 11, "muted", "RIGHT")
+            a.text:SetAllPoints()
+            a.text:SetText(c.alt.title or "")
+            a.chev = UI.Chevron(a, 6, "accent")
+            a.chev:Hide()
+            if c.alt.sort and onSort then
+                a:SetScript("OnClick", function() onSort(c.alt.sort) end)
+                a:SetScript("OnEnter", function(s) if h.sortKey ~= c.alt.sort then UI.SetTextColor(s.text, "text") end end)
+                a:SetScript("OnLeave", function(s) if h.sortKey ~= c.alt.sort then UI.SetTextColor(s.text, "muted") end end)
+            end
+            if c.alt.tip then
+                a:HookScript("OnEnter", function(s) UI.TipText(s, c.alt.title, c.alt.tip) end)
+                a:HookScript("OnLeave", function() GameTooltip:Hide() end)
+            end
+            h.alts = h.alts or {}
+            h.alts[c.key] = a
+        end
     end
     function h:Layout()
         -- the same width the list rows use (they leave 10 for the scroll bar)
         UI.LayoutColumns(self.cols, self:GetWidth() - 10)
         for _, c in ipairs(self.cols) do
             local b = self.cells[c.key]
+            local a = self.alts and self.alts[c.key]
+            local aw = 0
+            if a then
+                -- at the column's right end, with room for its arrow on the left; the column's own title stops
+                -- before it (two buttons over one spot: the game may give the click to either)
+                aw = math.min(c._w / 2, math.max(30, math.ceil(a.text:GetStringWidth()) + 14))
+                a:ClearAllPoints()
+                a:SetPoint("RIGHT", self, "LEFT", c._x + c._w, 0)
+                a:SetWidth(aw)
+            end
             b:ClearAllPoints()
             b:SetPoint("LEFT", self, "LEFT", c._x, 0)
-            b:SetWidth(c._w)
+            b:SetWidth(a and math.max(10, c._w - aw - 4) or c._w)
         end
         self:SetSort(self.sortKey, self.sortDesc)
     end
@@ -695,6 +747,17 @@ function UI.Header(parent, cols, onSort)
                     b.chev:SetPoint("LEFT", b, "LEFT", tw + 4, 0)
                 end
             end
+            local a = self.alts and self.alts[c.key]
+            if a then
+                local aon = c.alt.sort ~= nil and c.alt.sort == key
+                UI.SetTextColor(a.text, aon and "accent" or "muted")
+                a.chev:SetShown(aon and true or false)
+                if aon then
+                    a.chev:SetDir(desc and "down" or "up", "accent")
+                    a.chev:ClearAllPoints()
+                    a.chev:SetPoint("RIGHT", a, "RIGHT", -math.ceil(a.text:GetStringWidth()) - 4, 0)
+                end
+            end
         end
     end
     h:HookScript("OnSizeChanged", function(self) self:Layout() end)
@@ -702,9 +765,161 @@ function UI.Header(parent, cols, onSort)
 end
 
 ---------------------------------------------------------------------------
+-- A list's order by its columns: a click on a column's title sorts by it (names A to Z, numbers the largest
+-- first, unless the list says otherwise), a second click the other way round. A list with an order of its own
+-- (what wants doing first: auctions undercut, items to post again) goes back to it at a third click. The choice
+-- is kept between sessions (FT.db.sorts[id] = { key, desc }); what isn't known (no price...) goes last either way.
+-- opts = { keys = { [key] = fn(row) -> number | string | nil }, text = { [key] = true } (A to Z first),
+--          asc = { [key] = true } (numbers the smallest first), tie = fn(a, b) (rows alike: which first),
+--          default = key, desc = the default's direction (no default: the list's own order),
+--          own = what the list's own order is, said in its columns' tooltips (a third click goes back to it),
+--          groups = { [key] = fn(row) -> group, title } (sorted by that key: each group under a heading, Shown) }
+-- UI.ItemSorter adds the sort by type to a list of items.
+---------------------------------------------------------------------------
+function UI.SavedSort(id)
+    local v = FT.db and FT.db.sorts and FT.db.sorts[id]
+    if type(v) == "table" and type(v.key) == "string" then return v.key, v.desc and true or false end
+    return nil
+end
+
+function UI.SaveSort(id, key, desc)
+    if not FT.db then return end
+    FT.db.sorts = FT.db.sorts or {}
+    FT.db.sorts[id] = key and { key = key, desc = desc and true or false } or nil
+end
+
+-- the sortable columns' tooltips say how they sort (own: the list's own order, a third click goes back to it)
+function UI.SortHint(cols, own)
+    local hint = own and string.format(FT.L["Click: sort by it; again: the other way; a third time: the usual order (%s)."], own)
+        or FT.L["Click: sort by it; again: the other way."]
+    for _, c in ipairs(cols) do
+        if c.sort then c.tip = c.tip and (c.tip .. "\n\n" .. hint) or hint end
+        if c.alt and c.alt.sort then c.alt.tip = c.alt.tip and (c.alt.tip .. "\n\n" .. hint) or hint end
+    end
+end
+
+-- the Item column's second title: by type (the Market's categories, then the subclass, then the name)
+function UI.TypeSortColumn(col)
+    col.alt = { sort = "type", title = FT.L["by type"],
+        tip = FT.L["By type: the auction house's categories in the order of the Market's filter, each under its own heading; inside one, by name."] }
+    return col
+end
+
+function UI.Sorter(id, opts)
+    local s = {}
+    local function Natural(key)
+        return not ((opts.text and opts.text[key]) or (opts.asc and opts.asc[key]))
+    end
+    s.key, s.desc = opts.default, opts.desc and true or false
+    local savedKey, savedDesc = UI.SavedSort(id)
+    if savedKey and opts.keys[savedKey] then s.key, s.desc = savedKey, savedDesc end
+
+    function s:Save()
+        if self.key == opts.default and self.desc == (opts.desc and true or false) then
+            UI.SaveSort(id, nil)
+        else
+            UI.SaveSort(id, self.key, self.desc)
+        end
+    end
+
+    function s:Set(key, desc)
+        self.key, self.desc = key, desc and true or false
+        self:Save()
+        if self.header then self.header:SetSort(self.key, self.desc) end
+        if self.onChange then self.onChange() end
+    end
+
+    -- a click on a column's title
+    function s:Click(key)
+        local natural = Natural(key)
+        if self.key ~= key then
+            self:Set(key, natural)
+        elseif self.desc == natural then
+            self:Set(key, not natural)
+        elseif opts.own then
+            self:Set(nil, false)
+        else
+            self:Set(key, natural)
+        end
+    end
+
+    -- the header that sorts this list (its sortable columns say how in their tooltips)
+    function s:Header(parent, cols, onChange)
+        self.onChange = onChange
+        UI.SortHint(cols, opts.own)
+        local h = UI.Header(parent, cols, function(k) self:Click(k) end)
+        self.header = h
+        h:SetSort(self.key, self.desc)
+        return h
+    end
+
+    -- the rows to show: sorted by a key with groups, each group under a heading (the rows themselves stay as
+    -- they are - their count, their sums); otherwise the rows
+    function s:Shown(rows)
+        local fn = self.key and opts.groups and opts.groups[self.key]
+        if not fn then return rows end
+        local out, head = {}, nil
+        for _, r in ipairs(rows) do
+            local g, title = fn(r)
+            if not head or g ~= head.gkey then
+                head = { _group = true, gkey = g, title = title, count = 0 }
+                out[#out + 1] = head
+            end
+            head.count = head.count + 1
+            out[#out + 1] = r
+        end
+        return out
+    end
+
+    -- rows sorted by the chosen column; false when the list's own order is on (the caller sorts them then)
+    function s:Sort(rows)
+        local get = self.key and opts.keys[self.key]
+        if not get then return false end
+        local d, tie = self.desc, opts.tie
+        local vals = {}
+        for _, r in ipairs(rows) do
+            local v = get(r)
+            if type(v) == "string" then v = FT.Fold(v) end
+            vals[r] = v
+        end
+        table.sort(rows, function(a, b)
+            local va, vb = vals[a], vals[b]
+            if va ~= vb then
+                if va == nil then return false end
+                if vb == nil then return true end
+                if d then return va > vb end
+                return va < vb
+            end
+            if tie then return tie(a, b) end
+            return false
+        end)
+        return true
+    end
+
+    return s
+end
+
+-- a list of items sortable by type too: idOf(row) -> itemID; the type's key and groups added to opts
+function UI.ItemSorter(id, idOf, opts)
+    opts.keys.type = function(r) return FT.ItemTypeKey(idOf(r)) end
+    opts.text = opts.text or {}
+    opts.text.type = true
+    opts.groups = opts.groups or {}
+    opts.groups.type = function(r)
+        local itemID = idOf(r)
+        local t = itemID and FT.ItemTypeID(itemID)
+        if not t then return "?", FT.L["Other"] end
+        return t, FT.ItemTypeText(itemID)
+    end
+    return UI.Sorter(id, opts)
+end
+
+---------------------------------------------------------------------------
 -- Virtual list: only the visible rows exist
 -- opts = { rowHeight, cols, setup(row), update(row, item, index), onClick(item, button, row), onEnter(row, item),
 --          onLeave(row, item), isSelected(item) }
+-- An item { _group = true, title, count } is a heading over the rows after it (a list sorted by type): drawn by the
+-- list itself, not clicked, not chosen.
 ---------------------------------------------------------------------------
 -- A small round countdown: it fills green until the item's next live search, then starts again.
 local CIRCLE = "Interface\\CHARACTERFRAME\\TempPortraitAlphaMask"
@@ -794,6 +1009,8 @@ function UI.List(parent, opts)
     if f.empty.SetWordWrap then f.empty:SetWordWrap(true) end
     f.empty:SetWidth(260)
 
+    local ShowGroup -- (below) a row drawn as a heading, or as a row of cells again
+
     local function Visible()
         return math.max(1, math.floor((f:GetHeight() or rh) / rh))
     end
@@ -833,6 +1050,7 @@ function UI.List(parent, opts)
             row.live:SetPoint("LEFT", row, "LEFT", 2, 0)
         end
         row:SetScript("OnEnter", function(self)
+            if self.isGroup then return end
             self.hover:Show()
             if opts.onEnter and self.item then opts.onEnter(self, self.item) end
         end)
@@ -846,6 +1064,31 @@ function UI.List(parent, opts)
         end)
         f.rows[i] = row
         return row
+    end
+
+    -- a row as a heading (on), or back to a row of cells
+    function ShowGroup(row, item, on)
+        if on and not row.group then
+            row.group = UI.Text(row, 11, "muted")
+            row.group:SetPoint("BOTTOMLEFT", 10, 5)
+            row.group:SetPoint("RIGHT", row, "RIGHT", -10, 0)
+            if row.group.SetWordWrap then row.group:SetWordWrap(false) end
+            row.groupLine = UI.HLine(row, "line")
+            row.groupLine:SetPoint("BOTTOMLEFT", 8, 1)
+            row.groupLine:SetPoint("BOTTOMRIGHT", -8, 1)
+        end
+        if row.group then
+            row.group:SetShown(on)
+            row.groupLine:SetShown(on)
+            if on then
+                row.group:SetText((item.title or "") .. (item.count and FT.C("dim", "  " .. FT.Num(item.count)) or ""))
+            end
+        end
+        for _, c in ipairs(opts.cols or {}) do
+            local cell = row.cells[c.key]
+            if cell then cell:SetShown(not on) end
+        end
+        if row.live then row.live:SetShown(not on) end
     end
 
     function f:LayoutRows()
@@ -880,8 +1123,17 @@ function UI.List(parent, opts)
         for i, row in ipairs(self.rows) do
             local idx = self.offset + i
             local item = self.items[idx]
-            if i <= n and item then
-                row.item, row.index = item, idx
+            if i <= n and item and item._group then
+                -- a heading: no item to click, hover or choose
+                row.item, row.index, row.isGroup = nil, idx, true
+                ShowGroup(row, item, true)
+                row.sel:Hide()
+                row.selBar:Hide()
+                row.hover:Hide()
+                row:Show()
+            elseif i <= n and item then
+                if row.isGroup then ShowGroup(row, nil, false) end
+                row.item, row.index, row.isGroup = item, idx, nil
                 local sel = opts.isSelected and opts.isSelected(item)
                 row.sel:SetShown(sel and true or false)
                 row.selBar:SetShown(sel and true or false)

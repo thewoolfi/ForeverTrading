@@ -37,6 +37,7 @@ Sources\Sell.lua
 Sources\Owned.lua
 UI\Theme.lua
 UI\Widgets.lua
+UI\Calc.lua
 UI\Chart.lua
 UI\OrderBook.lua
 UI\Materials.lua

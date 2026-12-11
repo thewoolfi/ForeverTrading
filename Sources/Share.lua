@@ -22,6 +22,17 @@
 --   E  end:    "E", messages, items                K  still here (the sender is in a fight)
 --   T  test:   "T", proto, a token, the compact characters: /ft share test sends it to itself every way it can and
 --              sees which come back (and whether every character comes back as it was)
+-- Price history (since 1.1.5; older versions ignore it): the closes and amounts listed of the last 3 days - the days
+-- signals need - to one who hasn't seen the market on those days and asks for them (Settings: off by default; given
+-- by whoever shares its scans). Q says which days the asker has (a mask, bit i: the day i + 1 days before today);
+-- O how many of its days the asker lacks (with fresher prices one day is worth it, alone two); P the mask again and
+-- whether the prices are wanted ("0": the history alone). After the prices, or alone:
+--   H  begin:  "H", proto, side, the noon of the newest day sent (server time), the days sent (bit k: k days before
+--              it), items, lanes
+--   Y  data:   "Y", n, compact numbers (on any lane): per item (by id) the step up from the item before, the days it
+--              has (bit k: k days before the newest), and from its oldest day on: the close (the first whole, then
+--              the change), listed
+--   F  end:    "F", messages, items
 -- A channel here is "GUILD", "PARTY", "RAID" or "W:<name>": a hidden whisper to that player.
 -- Times go over the wire as server time: players' clocks differ.
 local ADDON, FT = ...
@@ -56,6 +67,11 @@ local WHISPER_GAP = 1.1
 local WHISPER_MAX = 25        -- players whispered when you press Exchange
 local WHISPER_AUTO = 6        -- by itself: only the group and the ForeverTrading users met before
 local PEER_DAYS = 60          -- a ForeverTrading user not heard from for this long is forgotten
+local HIST_DAYS = 3           -- price history: the closes and amounts listed of the last 3 days (before today) - as
+                              -- many as signals need; a whole market of some 4 600 items in about 1.6 minutes
+local HIST_MIN_GIVE = 2       -- history alone is offered for 2 days the asker lacks and more (with fresher prices: 1)
+local MAX_HIST_MSGS = 900     -- a history transfer: at most this many messages (5 minutes on three lanes)
+local HIST_AUTO_EVERY = 6 * 3600 -- by itself, for history alone: at most this often
 
 local ask        -- { channels, i, channel, offers, picked, manual, round, replies, sentAny, heardBroadcast }
 local offer      -- { channel, t, count, beaten }: our offer, said after a short random wait
@@ -65,6 +81,9 @@ local lastAuto = 0
 local round = 0       -- each ask of a channel gets its own number: old timers can't touch a newer ask
 local lastStream = {} -- channel -> time we last sent our scan to it
 local test            -- /ft share test running: { token, sent = { keys }, heard = { key = true } }
+local hstreams = {}   -- sender -> a history coming in: { base, days, count, got, taken, items, dayN, dayV, lastAt, ... }
+local lastPick        -- the one we picked last: { name, at, manual } (its history may come after its prices)
+local lastAutoHist = 0
 
 local function Enc(n) return FT.Hist.Enc(n) end
 local function Dec(s) return FT.Hist.Dec(s) end
@@ -140,6 +159,45 @@ local function ZNumbers(text)
         end
     end
     return out_
+end
+
+-- signed numbers as the compact data's (whole, not negative) ones
+local function Zig(v)
+    v = math.floor(v + 0.5)
+    return v >= 0 and v * 2 or -v * 2 - 1
+end
+local function Unzig(z)
+    return (z % 2 == 0) and z / 2 or -(z + 1) / 2
+end
+local function Bit(mask, i)
+    return math.floor(mask / 2 ^ i) % 2 == 1
+end
+
+-- price history is asked for and taken in (Settings: off by default; and the compact data comes through here). It is
+-- given whatever this says: to those who ask, by whoever shares its scans
+local function HistOn()
+    return FT.S.shareHistory == true and not (FT.db and FT.db.shareOldFormat)
+end
+
+-- the days of the last HIST_DAYS (before today) we have seen the whole market on: bit i = i + 1 days before today
+local function HistMask()
+    local days, today, mask = FT.Hist.ScanDays(), FT.Day(), 0
+    for i = 0, HIST_DAYS - 1 do
+        if days[today - 1 - i] then mask = mask + 2 ^ i end
+    end
+    return mask
+end
+
+-- our days the asker lacks (`maskText`: its mask; none - it doesn't ask, or an older version): { day = true }, how many
+local function GiveDays(maskText)
+    local mask = maskText and maskText ~= "" and Dec(maskText)
+    if not mask then return nil, 0 end
+    local ours, today, give, n = FT.Hist.ScanDays(), FT.Day(), {}, 0
+    for i = 0, HIST_DAYS - 1 do
+        local d = today - 1 - i
+        if ours[d] and not Bit(mask, i) then give[d], n = true, n + 1 end
+    end
+    return give, n
 end
 
 -- our clock vs the server's
@@ -254,17 +312,22 @@ local function Count(t)
     return n
 end
 
--- the transfer coming in (one is enough to know one is)
+-- the transfer coming in, prices or history (one is enough to know one is)
 function X.Receiving()
     local _, st = next(streams)
-    return st
+    if st then return st end
+    local _, hs = next(hstreams)
+    return hs
 end
 
 -- what the exchange is doing for the header: "ask" / "receive" / "send", how far (0-1), with whom
 function X.Status()
     local st = X.Receiving()
     if st then return "receive", st.count > 0 and math.min(1, st.got / st.count) or 0, st.from end
-    if out then return "send", #out.list > 0 and math.min(1, (out.i - 1) / #out.list) or 0 end
+    if out then
+        local list = out.list or {}
+        return "send", #list > 0 and math.min(1, (out.i - 1) / #list) or 0
+    end
     if ask then return "ask", 0 end
     return nil
 end
@@ -381,19 +444,35 @@ local function Report(a)
     end
 end
 
+-- of two offers the better: fresher prices than ours first, then the most days of history we lack, the freshest,
+-- the most prices
+local function Better(a, b)
+    if a.fresher ~= b.fresher then return a.fresher end
+    if a.hist ~= b.hist then return a.hist > b.hist end
+    if a.t ~= b.t then return a.t > b.t end
+    if a.count ~= b.count then return a.count > b.count end
+    return a.name < b.name
+end
+
 local function Pick(r)
     if not ask or ask.round ~= r or ask.picked then return end
-    local best
+    local have, best = FT.Hist.MarketTime(), nil
     for _, o in pairs(ask.offers) do
-        if not best or o.t > best.t or (o.t == best.t and (o.count > best.count or (o.count == best.count and o.name < best.name))) then
-            best = o
-        end
+        o.fresher = o.t >= have + NEWER_BY
+        if not best or Better(o, best) then best = o end
     end
     FT.Debug("share: offers on", ask.channel, "-", Count(ask.offers), best and ("picked " .. best.name) or "none")
     if not best then return NextChannel() end
     ask.picked = best.name
-    -- the lanes we take and the data format we read (1.1.3 and older send the old one: they don't know it)
-    Send(best.channel, "P", PROTO, best.name, Enc(best.wire), tostring(LANES), FT.db.shareOldFormat and "1" or FORMAT)
+    lastPick = { name = Short(best.name), at = GetTime(), manual = ask.manual }
+    -- the lanes we take and the data format we read (1.1.3 and older send the old one: they don't know it); the days
+    -- of history we have and whether its prices are wanted (1.1.5: they may be no fresher - its history alone)
+    if ask.mask and best.hist > 0 then
+        Send(best.channel, "P", PROTO, best.name, Enc(best.wire), tostring(LANES), FT.db.shareOldFormat and "1" or FORMAT,
+            ask.mask, best.fresher and "1" or "0")
+    else
+        Send(best.channel, "P", PROTO, best.name, Enc(best.wire), tostring(LANES), FT.db.shareOldFormat and "1" or FORMAT)
+    end
     -- they don't begin: the next channel
     C_Timer.After(PICK_WAIT, function()
         if ask and ask.round == r and ask.picked then
@@ -407,8 +486,14 @@ end
 -- the question itself (the same on every way)
 local function Question(channel)
     local have = FT.Hist.MarketTime()
-    local ok, code = Send(channel, "Q", PROTO, FT.houseKey or "", Enc(have > 0 and Wire(have) or 0), ask.manual and "m" or "-",
-        tostring(LANES))
+    local ok, code
+    if ask.mask then
+        ok, code = Send(channel, "Q", PROTO, FT.houseKey or "", Enc(have > 0 and Wire(have) or 0), ask.manual and "m" or "-",
+            tostring(LANES), ask.mask)
+    else
+        ok, code = Send(channel, "Q", PROTO, FT.houseKey or "", Enc(have > 0 and Wire(have) or 0), ask.manual and "m" or "-",
+            tostring(LANES))
+    end
     if ok then ask.sentAny = true end
     return ok, code, have
 end
@@ -471,6 +556,11 @@ function X.Ask(manual)
     if manual then FT.Print(L["Asking ForeverTrading users in your guild and group for fresher prices..."]) end
     channels[#channels + 1] = "W"
     ask = { channels = channels, i = 0, manual = manual, replies = {} }
+    -- the days of history we have (all of them: none asked for)
+    if HistOn() then
+        local mask = HistMask()
+        if mask < 2 ^ HIST_DAYS - 1 then ask.mask = Enc(mask) end
+    end
     NextChannel()
     return true
 end
@@ -482,7 +572,7 @@ local function Fresh(t)
     return t and t > 0 and time() - t <= MAX_AGE
 end
 
-local function OnAsk(channel, sender, side, haveWire, flags)
+local function OnAsk(channel, sender, side, haveWire, flags, maskText)
     if side ~= FT.houseKey then
         FT.Debug("share:", Short(sender), "asks for another server or side:", side, "(ours:", tostring(FT.houseKey) .. ")")
         return
@@ -502,34 +592,46 @@ local function OnAsk(channel, sender, side, haveWire, flags)
     end
     if not Fresh(mine) then return No("old") end
     local have = Local(Dec(haveWire) or 0)
-    if mine < have + NEWER_BY then return No("same") end
+    -- fresher prices than theirs, or days of history they lack (1.1.5 asks for those)
+    local fresher = mine >= have + NEWER_BY
+    local _, hist = GiveDays(maskText)
+    -- along with fresher prices one day is worth it, alone two
+    if hist < (fresher and 1 or HIST_MIN_GIVE) then hist = 0 end
+    if not fresher and hist == 0 then return No("same") end
     local n = 0
-    FT.Hist.EachSince(mine - WINDOW, function() n = n + 1 end)
-    if n == 0 then return No("old") end
-    FT.Debug("share:", Short(sender), "asks on", channel, "- offering", n, "prices of", FT.Ago(mine))
-    offer = { channel = channel, t = mine, count = math.min(n, MAX_ITEMS) }
+    if fresher then FT.Hist.EachSince(mine - WINDOW, function() n = n + 1 end) end
+    if n == 0 and hist == 0 then return No("old") end
+    FT.Debug("share:", Short(sender), "asks on", channel, "- offering", n, "prices of", FT.Ago(mine), "and", hist, "days of history")
+    offer = { channel = channel, t = mine, count = math.min(n, MAX_ITEMS), hist = hist }
     -- a short random wait: someone with fresher prices may speak first
     Soon(function()
         local o = offer
         offer = nil
         if o and not o.beaten and not out then
-            local ok, code = Send(o.channel, "O", PROTO, FT.houseKey, Enc(Wire(o.t)), Enc(o.count))
+            local ok, code
+            if o.hist > 0 then
+                ok, code = Send(o.channel, "O", PROTO, FT.houseKey, Enc(Wire(o.t)), Enc(o.count), Enc(o.hist))
+            else
+                ok, code = Send(o.channel, "O", PROTO, FT.houseKey, Enc(Wire(o.t)), Enc(o.count))
+            end
             if not ok then FT.Debug("share: offer not sent:", tostring(code)) end
         end
     end)
 end
 
-local function OnOffer(channel, sender, side, tWire, countText)
+local function OnOffer(channel, sender, side, tWire, countText, histText)
     if side ~= FT.houseKey then return end
     local w = Dec(tWire)
     if not w then return end
     local t = Local(w)
-    FT.Debug("share: offer from", Short(sender), "on", channel, "-", FT.Ago(t), Dec(countText) or 0, "prices")
-    -- someone offers the same or fresher: ours isn't needed
-    if offer and offer.channel == channel and t >= offer.t - 60 then offer.beaten = true end
+    local hist = Dec(histText) or 0
+    FT.Debug("share: offer from", Short(sender), "on", channel, "-", FT.Ago(t), Dec(countText) or 0, "prices,", hist, "days of history")
+    -- someone offers the same or fresher (and as much history): ours isn't needed
+    if offer and offer.channel == channel and t >= offer.t - 60 and hist >= offer.hist then offer.beaten = true end
     if Asking(channel) and not IsWhisper(channel) then ask.heardBroadcast = true end
     if Asking(channel) and not ask.picked and Fresh(t) then
-        ask.offers[sender] = { name = sender, t = t, wire = w, count = Dec(countText) or 0, channel = channel }
+        ask.offers[sender] = { name = sender, t = t, wire = w, count = Dec(countText) or 0, channel = channel,
+            hist = ask.mask and hist or 0 }
     end
 end
 
@@ -593,10 +695,12 @@ local function SendStep()
         end
         return
     end
-    -- all sent (the last ones a second ago, on every lane): the end, on the first
+    -- all sent (the last ones a second ago, on every lane): the end, on the first - then the history, when asked for
     if o.i > #o.list then
         Send(o.channel, "E", Enc(o.seq), Enc(#o.list))
-        return StopSending()
+        StopSending()
+        if o.give then X.StartHistory(o.channel, o.lanes, o.give) end
+        return
     end
     for lane = 1, o.lanes or 1 do
         if o.i > #o.list then break end
@@ -612,9 +716,17 @@ local function SendStep()
     end
 end
 
--- dense: the compact data (the asker reads it)
-local function StartSending(channel, lanes, dense)
+-- dense: the compact data (the asker reads it); prices: false - not wanted (no fresher than theirs: the history alone);
+-- give: the days of history to send after them (nil: none)
+local function StartSending(channel, lanes, dense, prices, give)
     lanes = math.max(1, math.min(LANES, lanes or 1))
+    if prices == false then
+        if give and next(give) then
+            lastStream[channel] = time()
+            X.StartHistory(channel, lanes, give)
+        end
+        return
+    end
     local mine = FT.Hist.MarketTime()
     if not Fresh(mine) then return end
     local list = {}
@@ -632,19 +744,174 @@ local function StartSending(channel, lanes, dense)
     FT.Debug("share: sending", #list, "prices on", channel, "-", lanes, "lanes", dense and "compact" or "",
         ok and "" or ("- not sent: " .. tostring(code)))
     if not ok then return end
-    out = { channel = channel, t = mine, list = list, i = 1, seq = 0, fails = 0, lanes = lanes, dense = dense }
+    out = { channel = channel, t = mine, list = list, i = 1, seq = 0, fails = 0, lanes = lanes, dense = dense, give = give }
     out.ticker = C_Timer.NewTicker(SEND_EVERY, SendStep)
 end
 
--- picked: as many lanes as the asker takes (none said: 1.1.1, one), compact when it reads that (since 1.1.4)
-local function OnPick(channel, target, lanesText, formatText)
+-- picked: as many lanes as the asker takes (none said: 1.1.1, one), compact when it reads that (since 1.1.4); the
+-- days of history it lacks after the prices, or alone when it wants no prices (since 1.1.5; compact only)
+local function OnPick(channel, target, lanesText, formatText, maskText, wantText)
     if not IsMe(target) then return end
     if out or not FT.S.shareSend then return end
     if lastStream[channel] and time() - lastStream[channel] < STREAM_GAP then
         FT.Debug("share: picked on", channel, "- sent there less than 5 minutes ago")
         return
     end
-    StartSending(channel, tonumber(lanesText) or 1, formatText == FORMAT)
+    local dense = formatText == FORMAT
+    local give = dense and GiveDays(maskText) or nil
+    if give and not next(give) then give = nil end
+    StartSending(channel, tonumber(lanesText) or 1, dense, wantText ~= "0", give)
+end
+
+---------------------------------------------------------------------------
+-- Sending price history: the items with a day candle on one of the days the asker lacks, the most valuable first
+-- (a transfer cut short still has what matters most), a few days of one item in each piece of a message
+---------------------------------------------------------------------------
+-- an item's days (oldest first) after its id: the days it has (bit k: k days before `base`), then from the oldest
+-- day on its close (the first whole, then the change) and amount listed
+local function HistBody(recs, base)
+    local mask = 0
+    for _, x in ipairs(recs) do mask = mask + 2 ^ (base - x.day) end
+    local parts, prevC = {}, nil
+    ZPut(parts, mask)
+    for _, x in ipairs(recs) do
+        local c = math.floor(x.c + 0.5)
+        ZPut(parts, prevC and Zig(c - prevC) or c)
+        prevC = c
+        ZPut(parts, math.max(0, math.floor(x.q or 0)))
+    end
+    return table.concat(parts)
+end
+
+local function ZLen(v)
+    local parts = {}
+    ZPut(parts, v)
+    return #parts
+end
+
+-- the next item with days to send: { id, body } (nil: none left)
+local function NextHistItem(h)
+    while true do
+        local e = h.list[h.i]
+        if not e then return nil end
+        h.i = h.i + 1
+        local recs = {}
+        for _, x in ipairs(FT.Hist.PastDays(e[1], HIST_DAYS + 1)) do
+            if h.give[x.day] and x.c and x.c > 0 and x.c < MAX_PRICE then recs[#recs + 1] = x end
+        end
+        if #recs > 0 then
+            h.items = h.items + 1
+            return { e[1], HistBody(recs, h.base) }
+        end
+    end
+end
+
+-- the next message's data: whole items, as many as fit, by id - each id the step up from the one before (nil:
+-- nothing left). An item is measured with its whole id: the step is never longer.
+local function NextHistData(h)
+    local limit = MSG_MAX - (2 + #Enc(h.seq + 1) + 1)
+    local batch, len = {}, 0
+    while true do
+        local e = h.pending or NextHistItem(h)
+        if not e then break end
+        local size = ZLen(e[1]) + #e[2]
+        if len + size > limit and #batch > 0 then
+            h.pending = e
+            break
+        end
+        h.pending = nil
+        if size <= limit then
+            batch[#batch + 1] = e
+            len = len + size
+        end
+    end
+    if #batch == 0 then return nil end
+    table.sort(batch, function(a, b) return a[1] < b[1] end)
+    local parts, prev = {}, 0
+    for _, e in ipairs(batch) do
+        ZPut(parts, e[1] - prev)
+        prev = e[1]
+        parts[#parts + 1] = e[2]
+    end
+    return table.concat(parts)
+end
+
+local function HistStep()
+    local h = out
+    if not (h and h.kind == "history" and h.list) then return end
+    if Fighting() then
+        if GetTime() - (h.keptAt or 0) > 30 then
+            h.keptAt = GetTime()
+            Send(h.channel, "K")
+        end
+        return
+    end
+    if h.done then
+        Send(h.channel, "F", Enc(h.seq), Enc(h.items))
+        FT.Debug("share: history sent -", h.items, "items in", h.seq, "messages")
+        return StopSending()
+    end
+    for lane = 1, h.lanes do
+        -- a message made is kept until it is out (the game may hold it back)
+        if not h.msg then h.msg = NextHistData(h) end
+        if not h.msg or h.seq >= MAX_HIST_MSGS then
+            h.done = true
+            return
+        end
+        if SendOn(lane, h.channel, "Y", Enc(h.seq + 1), h.msg) then
+            h.seq, h.msg, h.fails = h.seq + 1, nil, 0
+        else
+            h.fails = h.fails + 1
+            if h.fails >= 20 then StopSending() end
+            return
+        end
+    end
+end
+
+-- the history of `give` (our days the asker lacks) to `channel`: the items found first (a little each frame), then
+-- "H" and the data
+function X.StartHistory(channel, lanes, give)
+    local h = { kind = "history", channel = channel, lanes = lanes, give = give, i = 1, seq = 0, fails = 0, items = 0 }
+    out = h
+    local newest = FT.Day() - 1
+    local ids, found = {}, {}
+    FT.Hist.EachItem(function(id) ids[#ids + 1] = id end)
+    FT.Job("share:history", #ids, function(k)
+        if out ~= h then return false end
+        local id = ids[k]
+        for _, x in ipairs(FT.Hist.PastDays(id, HIST_DAYS + 1)) do
+            if give[x.day] then
+                local p, _, _, q = FT.Price(id)
+                found[#found + 1] = { id, (p or x.c or 0) * math.max(1, q or x.q or 0) }
+                break
+            end
+        end
+    end, function()
+        if out ~= h then return end
+        if #found == 0 then
+            out = nil
+            return
+        end
+        table.sort(found, function(a, b)
+            if a[2] ~= b[2] then return a[2] > b[2] end
+            return a[1] < b[1]
+        end)
+        while #found > MAX_ITEMS do table.remove(found) end
+        local mask = 0
+        for k = 0, HIST_DAYS - 1 do
+            if give[newest - k] then mask = mask + 2 ^ k end
+        end
+        h.base = newest
+        local ok, code = Send(channel, "H", PROTO, FT.houseKey, Enc(Wire(FT.DayStart(newest) + 43200)), Enc(mask), Enc(#found),
+            tostring(lanes))
+        FT.Debug("share: sending the history of", #found, "items on", channel, ok and "" or ("- not sent: " .. tostring(code)))
+        if not ok then
+            out = nil
+            return
+        end
+        h.list = found
+        h.ticker = C_Timer.NewTicker(SEND_EVERY, HistStep)
+    end)
 end
 
 ---------------------------------------------------------------------------
@@ -769,6 +1036,112 @@ local function Finish(sender, complete)
     FT.Fire("FT_SCAN_DONE", "peer")
 end
 
+---------------------------------------------------------------------------
+-- Receiving price history: the days we lack go into it (ours stay), and count as days the market was seen
+---------------------------------------------------------------------------
+local function OnHistBegin(channel, sender, side, noonWire, maskText, countText)
+    if side ~= FT.houseKey or hstreams[sender] or not HistOn() then return end
+    local w, mask, count = Dec(noonWire), Dec(maskText), Dec(countText) or 0
+    if not (w and mask and count > 0 and count <= MAX_ITEMS) then return end
+    -- its newest day in our days (our day starts may differ: its noon tells it)
+    local base = FT.Day(Local(w))
+    local today, ours = FT.Day(), FT.Hist.ScanDays()
+    local days, lack = {}, 0
+    for k = 0, HIST_DAYS - 1 do
+        local d = base - k
+        if Bit(mask, k) and d < today then
+            days[d] = true
+            if not ours[d] then lack = lack + 1 end
+        end
+    end
+    -- the one we picked begins (its prices came before, or weren't needed): asking is over
+    local manual = false
+    if Asking(channel) and Short(ask.picked) == Short(sender) then
+        manual = ask.manual
+        ask = nil
+    elseif lastPick and lastPick.name == Short(sender) and GetTime() - lastPick.at < 1800 then
+        manual = lastPick.manual
+    end
+    if lack == 0 then return end
+    FT.Debug("share: receiving the history of", count, "items from", Short(sender), "-", lack, "days we lack")
+    hstreams[sender] = { base = base, days = days, count = count, got = 0, taken = 0, items = 0, itemSeen = {}, dayN = {},
+        dayV = {}, lastAt = GetTime(), shownAt = GetTime(), from = Short(sender), manual = manual, lack = lack }
+    if manual then FT.Print(string.format(L["Receiving price history from %s (%d days)..."], Short(sender), lack)) end
+end
+
+-- items (HistBody): the step up to its id, the days it has, and from the oldest day on its close and listed
+local function OnHistData(sender, payload)
+    local st = hstreams[sender]
+    if not st or type(payload) ~= "string" then return end
+    st.lastAt = GetTime()
+    local v = ZNumbers(payload)
+    if not v then return end
+    local k, id = 1, 0
+    while v[k + 1] do
+        id = id + v[k]
+        local mask = v[k + 1]
+        k = k + 2
+        -- its days, from the oldest (the highest bit) on
+        local top = 0
+        while top < 31 and 2 ^ top <= mask do top = top + 1 end
+        if mask <= 0 or 2 ^ top <= mask then return end -- not ours: the rest of the message too
+        local recs, c = {}, nil
+        for b = top - 1, 0, -1 do
+            if Bit(mask, b) then
+                local dc, q = v[k], v[k + 1]
+                if not q then return end
+                k = k + 2
+                c = c and (c + Unzig(dc)) or dc
+                local day = st.base - b
+                if st.days[day] and c > 0 and c < MAX_PRICE and Plausible(id, c) then
+                    recs[#recs + 1] = { day = day, c = c, q = q > 0 and q or nil }
+                end
+            end
+        end
+        if id ~= st.lastId then
+            st.lastId = id
+            st.got = st.got + 1
+        end
+        if id > 0 and id < 10000000 and #recs > 0 then
+            local added = FT.Hist.MergeDays(id, recs)
+            if #added > 0 then
+                -- counted once (should a message come twice)
+                if not st.itemSeen[id] then
+                    st.itemSeen[id] = true
+                    st.items = st.items + 1
+                end
+                for _, x in ipairs(added) do
+                    st.taken = st.taken + 1
+                    st.dayN[x.day] = (st.dayN[x.day] or 0) + 1
+                    st.dayV[x.day] = (st.dayV[x.day] or 0) + x.c * (x.q or 0)
+                end
+            end
+        end
+    end
+    if GetTime() - st.shownAt > 60 then
+        st.shownAt = GetTime()
+        FT.Fire("FT_PRICES_CHANGED", "peer")
+    end
+end
+
+local function FinishHistory(sender)
+    local st = hstreams[sender]
+    if not st then return end
+    hstreams[sender] = nil
+    if st.taken == 0 then return end
+    -- the days that came count as days the market was seen (the pages ask for as many days of prices as there are)
+    local ours, days = FT.Hist.ScanDays(), 0
+    for day, n in pairs(st.dayN) do
+        days = days + 1
+        if not ours[day] and n >= 20 then
+            FT.Hist.LogScan({ t = FT.DayStart(day) + 43200, items = n, value = st.dayV[day], source = "peer", summary = true,
+                history = true })
+        end
+    end
+    FT.Print(string.format(L["Received price history from %s: %s days, %s items."], st.from, FT.Num(days), FT.Num(st.items)))
+    FT.Fire("FT_SCAN_DONE", "peer")
+end
+
 -- Exchange pressed while it runs: it stops. Asking ends; what was received stays (it is in the history already),
 -- the rest of that transfer is let go; sending ends (those receiving keep what came - a part, never taken for a
 -- whole scan - once they hear nothing more). Said in chat.
@@ -780,6 +1153,11 @@ function X.Stop()
             FT.Fire("FT_SCAN_DONE", "peer")
             said = string.format(L["Exchange stopped: %s prices from %s kept."], FT.Num(st.taken), st.from)
         end
+    end
+    -- the history that came stays (and its days count)
+    for sender, st in pairs(hstreams) do
+        if st.taken > 0 then said = said or string.format(L["Exchange stopped: the price history from %s that came is kept."], st.from) end
+        FinishHistory(sender)
     end
     if out then
         if out.ticker then out.ticker:Cancel() end
@@ -799,13 +1177,14 @@ FT.On("FT_HOUSE_CHANGED", function()
     if out and out.ticker then out.ticker:Cancel() end
     out, offer, ask = nil, nil, nil
     wipe(streams)
+    wipe(hstreams)
 end)
 
 FT.On("CHAT_MSG_ADDON", function(prefix, text, channel, sender)
     local lane = LANE_OF[prefix]
     if not lane or type(text) ~= "string" or not sender then return end
-    local kind, a, b, c, d, e = strsplit("\t", text)
-    if lane > 1 and kind ~= "D" and kind ~= "Z" then return end
+    local kind, a, b, c, d, e, f, g = strsplit("\t", text)
+    if lane > 1 and kind ~= "D" and kind ~= "Z" and kind ~= "Y" then return end
     if IsMe(sender) then
         -- our own test message came back: that way works (and the compact characters came as they went, or not)
         if kind == "T" and test and b == test.token then
@@ -818,27 +1197,34 @@ FT.On("CHAT_MSG_ADDON", function(prefix, text, channel, sender)
     if kind == "T" then return end
     X.Met(sender)
     if channel == "WHISPER" then channel = "W:" .. Short(sender) end
-    if kind ~= "D" and kind ~= "Z" and kind ~= "K" then FT.Debug("share: heard", kind, "from", Short(sender), "on", channel) end
+    if kind ~= "D" and kind ~= "Z" and kind ~= "Y" and kind ~= "K" then FT.Debug("share: heard", kind, "from", Short(sender), "on", channel) end
     if kind == "D" then
         OnData(sender, b)
     elseif kind == "Z" then
         OnDense(sender, b)
+    elseif kind == "Y" then
+        OnHistData(sender, b)
     elseif kind == "K" then
         if streams[sender] then streams[sender].lastAt = GetTime() end
+        if hstreams[sender] then hstreams[sender].lastAt = GetTime() end
     elseif kind == "E" then
         Finish(sender, true)
+    elseif kind == "F" then
+        FinishHistory(sender)
     elseif a ~= PROTO then
         return -- a newer exchange than ours
     elseif kind == "Q" then
-        OnAsk(channel, sender, b, c, d)
+        OnAsk(channel, sender, b, c, d, f)
     elseif kind == "O" then
-        OnOffer(channel, sender, b, c, d)
+        OnOffer(channel, sender, b, c, d, e)
     elseif kind == "N" then
         OnNo(channel, sender, b, c, d, e)
     elseif kind == "P" then
-        OnPick(channel, b, d, e)
+        OnPick(channel, b, d, e, f, g)
     elseif kind == "B" or kind == "C" then
         OnBegin(channel, sender, b, c, d, kind == "C")
+    elseif kind == "H" then
+        OnHistBegin(channel, sender, b, c, d, e)
     end
 end)
 
@@ -928,9 +1314,20 @@ end
 local function AutoCheck()
     if not FT.S.shareAuto or ask or out or X.Receiving() or Fighting() or Scanning() then return end
     local now = time()
-    if now - FT.Hist.MarketTime() < AUTO_EVERY or now - lastAuto < AUTO_EVERY then return end
-    if #Channels() == 0 then return end
+    if #Channels() == 0 or now - lastAuto < AUTO_EVERY then return end
+    local old = now - FT.Hist.MarketTime() >= AUTO_EVERY
+    -- prices fresh, but days of the last two weeks missing (a new user): asked too, not often
+    local lacking = false
+    if not old and HistOn() and now - lastAutoHist >= HIST_AUTO_EVERY then
+        local mask, missing = HistMask(), 0
+        for i = 0, HIST_DAYS - 1 do
+            if not Bit(mask, i) then missing = missing + 1 end
+        end
+        lacking = missing >= HIST_MIN_GIVE
+    end
+    if not old and not lacking then return end
     lastAuto = now
+    if lacking then lastAutoHist = now end
     X.Ask(false)
 end
 
@@ -955,6 +1352,9 @@ end)
 local function Timeouts()
     for sender, st in pairs(streams) do
         if GetTime() - st.lastAt > IDLE_TIMEOUT then Finish(sender, false) end
+    end
+    for sender, st in pairs(hstreams) do
+        if GetTime() - st.lastAt > IDLE_TIMEOUT then FinishHistory(sender) end
     end
 end
 

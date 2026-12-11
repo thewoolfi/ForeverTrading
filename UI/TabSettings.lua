@@ -95,7 +95,7 @@ local function Number(s, key, text, suffix, tip, money, min, max)
     end
     local function Apply()
         local v
-        if money then v = FT.ParseMoney(e:GetText()) else v = tonumber(e:GetText()) end
+        if money then v = FT.ParseMoney(e:GetText()) else v = tonumber((tostring(e:GetText() or ""):gsub(",", "."))) end
         if v then
             if min then v = math.max(min, v) end
             if max then v = math.min(max, v) end
@@ -118,6 +118,14 @@ local function Number(s, key, text, suffix, tip, money, min, max)
     controls[#controls + 1] = function() if not e:HasFocus() then Show() end end
     Next(s)
     return e
+end
+
+-- Thanks: { name, where the name is from - git: GitHub, curse: CurseForge, YT: YouTube... }
+function FT.Credits()
+    return {
+        people = { { "nabokov93", "git" }, { "kernelplv", "git" }, { "Dragoy", "git" } },
+        special = { { "Tyoma", "YT" } },
+    }
 end
 
 -- "reload now?" after a change that only shows after a reload (language, style, ticker tape)
@@ -193,9 +201,13 @@ function T.Build(p)
         end)
 
     -- prices
-    local pr = Section(left, L["Prices"], 2)
+    local pr = Section(left, L["Prices"], 4)
     Check(pr, "ahCut", L["Take the auction house cut off profits"],
-        L["The cut is learned from the auction house's letters about your sales (it isn't the same everywhere); 5% until one is read."])
+        L["Craft profits, the Sell page, your auctions and the deals count what the auction house keeps of a sale: its cut as set below."])
+    Number(pr, "cutFaction", L["Cut: your faction's auction house"], "%",
+        L["What your faction's auction house keeps of a sale. 5% by default; set your own when the server takes another."], false, 0, 50)
+    Number(pr, "cutNeutral", L["Cut: Blackwater (neutral)"], "%",
+        L["What the neutral auction house (Blackwater: Booty Bay, Gadgetzan) keeps of a sale. 15% by default; set your own when the server takes another."], false, 0, 50)
     Check(pr, "cheapestWay", L["Count materials you can craft cheaper at their craft cost"],
         L["Bars from ore, cloth bolts from cloth...: when one of your characters knows the recipe and it costs less than buying."])
 
@@ -225,11 +237,13 @@ function T.Build(p)
     MoneyField(sg, "dealMin", L["Deals: minimum profit"], L["Deals that bring less are not shown (a vendor deal too)."])
 
     -- exchange
-    local ex = Section(right, L["Exchange"], 3)
+    local ex = Section(right, L["Exchange"], 4)
     Check(ex, "shareAuto", L["Ask guild and group for fresh prices"],
         L["When your prices of the whole market are more than an hour old, ForeverTrading asks its users in your guild (then your group) who has fresher ones; the freshest sends its last full scan in the background. At most once an hour."])
     Check(ex, "shareSend", L["Share my scans"],
         L["When someone in your guild or group asks, your full scan (less than 3 days old and fresher than theirs) goes to them in the background: hidden addon messages, one a second, paused in a fight."])
+    Check(ex, "shareHistory", L["Price history too"],
+        L["Ask the exchange for the closing prices and amounts listed of the last 3 days when you haven't seen the market on them (you have just installed ForeverTrading, say): buy and sell signals and resale deals work at once. Only the days you lack, some 1-2 minutes after the prices; your own prices stay. Whoever shares its scans gives them (ForeverTrading 1.1.5 or newer)."])
     T.shareText = UI.Text(ex, 11, "dim")
     T.shareText:SetPoint("TOPLEFT", 14, ex.y - 6)
     local askNow = UI.Button(ex, L["Ask now"], 10, 24, "default", function() FT.Share.Ask(true) end)
@@ -322,6 +336,39 @@ function T.Build(p)
     tour:FitText(28)
     tour:SetPoint("LEFT", news, "RIGHT", 8, 0)
 
+    -- thanks: those whose ideas and reports made ForeverTrading better, and special thanks - the names separated by
+    -- commas, where each is from in brackets
+    local th = Section(right, L["Thanks"], 1)
+    local credits = FT.Credits()
+    local function Names(list)
+        local out = {}
+        for _, c in ipairs(list) do out[#out + 1] = c[1] .. " (" .. c[2] .. ")" end
+        return table.concat(out, ", ")
+    end
+    local function Wrapped(color, text)
+        local fs = UI.Text(th, 11, color)
+        if fs.SetWordWrap then fs:SetWordWrap(true) end
+        fs:SetJustifyH("LEFT")
+        fs:SetJustifyV("TOP")
+        fs:SetText(text)
+        return fs
+    end
+    th.lines = { Wrapped("text", Names(credits.people)), Wrapped("muted", L["Special thanks"]),
+        Wrapped("text", Names(credits.special)) }
+    -- one under another at the column's width (given each its own: a long list wraps, and its height is known at
+    -- once); the section as tall as they are
+    function th:Fit(width)
+        local y = -40
+        for i, fs in ipairs(self.lines) do
+            fs:SetWidth(math.max(40, width - 28))
+            fs:ClearAllPoints()
+            fs:SetPoint("TOPLEFT", 14, y)
+            y = y - math.ceil(fs:GetStringHeight()) - (i == 1 and 12 or 4)
+        end
+        self:SetHeight(-y + 10)
+    end
+    th:Fit(400)
+
     local function Stack(col, sections)
         local y = 0
         for _, s in ipairs(sections) do
@@ -347,7 +394,8 @@ function T.Build(p)
         right:SetPoint("TOPLEFT", content, "TOPLEFT", cw + 10, 0)
         right:SetWidth(cw)
         local h1 = Stack(left, { g, sc, so, pr, al })
-        local h2 = Stack(right, { sg, ex, dt, ab })
+        th:Fit(cw)
+        local h2 = Stack(right, { sg, ex, dt, ab, th })
         left:SetHeight(h1)
         right:SetHeight(h2)
         content:SetHeight(math.max(h1, h2))

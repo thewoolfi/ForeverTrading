@@ -256,14 +256,48 @@ end)
 ---------------------------------------------------------------------------
 -- Item tooltips
 ---------------------------------------------------------------------------
+-- how old a price is, short; nothing under an hour
+local function AgeShort(t)
+    local d = t and (time() - t)
+    if not d or d < 3600 then return nil end
+    if d < 86400 then return string.format(L["%dh"], math.floor(d / 3600)) end
+    return string.format(L["%dd"], math.floor(d / 86400))
+end
+
+-- one auction house's two prices: the lowest lot (its age when an hour old and more) and the median
+local function HouseLine(p)
+    local low
+    if p.low then
+        local age = AgeShort(p.t)
+        low = FT.Money(p.low, "short") .. (age and FT.C("dim", " (" .. age .. ")") or "")
+    else
+        low = FT.C("dim", "—")
+    end
+    local med = p.median and FT.Money(p.median, "short") or FT.C("dim", "—")
+    return string.format(L["lowest %s  ||  median %s"], low, med)
+end
+
 local function AddLines(tt, itemID)
     if not (FT.S and FT.S.tooltip and itemID) then return end
     local ok, err = pcall(function()
         local s = FT.An.Stats(itemID)
         local rs = FT.Craft.ByOutput(itemID)
-        if not s.price and not rs then return end
+        -- both auction houses, your faction's first: the lowest lot and the median of each
+        local prices, any = {}, false
+        for i, house in ipairs({ "faction", "neutral" }) do
+            prices[i] = FT.Sales.Prices(house, itemID)
+            if prices[i].low or prices[i].median then any = true end
+        end
+        if not s.price and not rs and not any then return end
         local right = s.price and (FT.Money(s.price, "short") .. "  " .. FT.Pct(s.ch1)) or ""
         tt:AddDoubleLine("|cfff0b90bForever|r|cffeaecefTrading|r", right)
+        if any then
+            for i, house in ipairs({ "faction", "neutral" }) do
+                local p = prices[i]
+                tt:AddDoubleLine(FT.House.Name(house), (p.low or p.median) and HouseLine(p) or FT.C("dim", L["no data"]),
+                    0.8, 0.82, 0.86, 0.85, 0.87, 0.9)
+            end
+        end
         local parts = {}
         if s.ch7 then parts[#parts + 1] = L["7d"] .. " " .. FT.Pct(s.ch7) end
         if s.rsi then parts[#parts + 1] = "RSI " .. string.format("%.0f", s.rsi) end
@@ -395,9 +429,44 @@ FT.On("FT_READY", function()
     pcall(HookTooltips)
 end)
 
+-- a percent as people write it: 5%, 7.5%
+local function Pct(v)
+    return (string.format("%.2f", v * 100):gsub("0+$", ""):gsub("%.$", "")) .. "%"
+end
+
+-- /ft cut: each house's cut (as Settings > Prices has it)
+local function CutLine(house)
+    local name = FT.House and FT.House.Name and FT.House.Name(house) or house
+    local key = (house == "neutral") and "cutNeutral" or "cutFaction"
+    local own = tonumber(FT.S[key]) ~= FT.DEFAULTS[key]
+    return string.format(own and L["%s: cut %s - set in Settings > Prices"] or L["%s: cut %s - the default"], name, Pct(FT.Cut(house)))
+end
+
+-- the deposit's share there for the posting duration set (learned when posting, or WoW's own)
+local function DepositLine(house)
+    local dur = FT.S.sellDuration or 2
+    local share, seen = FT.DepositShare(house, dur)
+    local name = FT.House and FT.House.Name and FT.House.Name(house) or house
+    local pct = Pct(share)
+    if seen then
+        return string.format(L["%s: deposit %s of the vendor price for %d h - as the game asked %s"], name, pct,
+            FT.Sell.Hours(dur), FT.Ago(seen.at))
+    end
+    return string.format(L["%s: deposit %s of the vendor price for %d h - the default, nothing posted there yet"], name, pct,
+        FT.Sell.Hours(dur))
+end
+
+function FT.CutReport()
+    FT.Print(CutLine("faction"))
+    FT.Print(CutLine("neutral"))
+    FT.Print(DepositLine("faction"))
+    FT.Print(DepositLine("neutral"))
+end
+
 function FT.DebugReport()
     FT.Print("side " .. tostring(FT.sideKey) .. ", house " .. tostring(FT.house) .. " (" .. tostring(FT.houseKey)
         .. "), cut " .. string.format("%.1f%%", FT.Cut() * 100) .. ", char " .. tostring(FT.charKey))
+    FT.CutReport()
     FT.Print("Auctionator " .. tostring(FT.Atr.Loaded()) .. ", days " .. tostring(FT.Atr.HistoryDays()))
     FT.Print("Mastercraft " .. tostring(FT.MC.Loaded()) .. ", last scan " .. tostring(FT.MC.LastScan()))
     local tsmT = FT.TSM.RealmTime()

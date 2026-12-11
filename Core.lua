@@ -121,16 +121,19 @@ FT.DEFAULTS = {
     lang = "auto",          -- auto / ru / en
     theme = "dark",         -- dark / light / classic (after a reload)
     useAuctionator = true,  -- its scans and searches go into our history; days we don't have come from it
-    useMastercraft = true,  -- recipes and holdings of alts ForeverTrading hasn't seen yet
-    useTSM = true,          -- TradeSkillMaster's downloads go into our history; its values fill in what we lack
+    useMastercraft = false, -- recipes and holdings of alts ForeverTrading hasn't seen yet (Settings: off by default)
+    useTSM = false,         -- TradeSkillMaster's downloads into our history, its values for what we lack (Settings: off)
     liveRefresh = true,     -- the item you have open is searched again every few seconds at the auction house
     shareAuto = true,       -- prices older than an hour: ask guild and group for fresher ones
     shareSend = true,       -- give our fresh scan to guild and group members who ask
+    shareHistory = false,   -- ask the exchange for the closes and amounts listed of the last 3 days we lack (Settings)
     autoFull = false,       -- full scan when the auction house opens (at most once an hour)
     deepFull = false,       -- full scan reads every auction (ReplicateItems, once every 15 minutes)
     scanPages = 2,          -- pages (50 auctions each, cheapest first) read per item in "my items"
     keepDaily = 90,         -- days of day candles kept
-    ahCut = true,           -- the auction house's cut taken off profits (FT.Cut: as its letters say it is)
+    ahCut = true,           -- the auction house's cut taken off profits (FT.Cut)
+    cutFaction = 5,         -- percent: the cut of your faction's auction house (Settings > Prices)
+    cutNeutral = 15,        -- percent: Blackwater's, the neutral one
     cheapestWay = true,     -- a material you can craft cheaper counts at its craft cost
     minProfit = 2000,       -- copper: below this a craft is not a "CRAFT" signal
     dealBelow = 30,         -- percent under the fair price that makes a lot a resale deal
@@ -249,6 +252,8 @@ local function InitDB()
     db.inv = db.inv or {}
     db.vendor = db.vendor or {}
     db.frame = db.frame or {}
+    -- 1.1.5: the cut is set in Settings (5% / 15%), no longer learned from the letters
+    db.cutSeen, db.cutSeenNeutral, db.cutRejected = nil, nil, nil
     -- 1.1: price charts are one line; the moving averages start switched off
     if (db.version or 1) < 2 then
         db.settings.showMA = false
@@ -260,7 +265,11 @@ local function InitDB()
     db.settings.autoMine = nil
     -- 1.4: the full scan at the auction house only when you press it (the setting starts switched off again)
     if (db.version or 1) < 5 then db.settings.autoFull = false end
-    db.version = 5
+    -- 1.5: price history from the exchange only when you switch it on (a test build had it on)
+    if (db.version or 1) < 6 then db.settings.shareHistory = false end
+    -- TradeSkillMaster only when you switch it on (a test build had it on)
+    if (db.version or 1) < 7 then db.settings.useTSM = false end
+    db.version = 7
     FT.db = db
     FT.S = db.settings
 end
@@ -489,13 +498,59 @@ function FT.Name(itemID)
     return NameBook()[itemID]
 end
 
--- The auction house's cut of a sale, a fraction: as the last letter of a sale of that house (the one on when not
--- said) told it (its cut over its price - it isn't the same everywhere now), else 5% (Blackwater: 15%)
+-- The auction house's cut of a sale, a fraction, of that house (the one on when not said): as Settings > Prices
+-- has it - 5% at your faction's, 15% at Blackwater unless you set your own
 function FT.Cut(house)
-    local neutral = (house or FT.house) == "neutral"
-    local c = FT.db and (neutral and FT.db.cutSeenNeutral or FT.db.cutSeen)
-    if type(c) == "table" and type(c.rate) == "number" and c.rate >= 0 and c.rate < 0.5 then return c.rate end
-    return neutral and 0.15 or 0.05
+    local key = ((house or FT.house) == "neutral") and "cutNeutral" or "cutFaction"
+    local pct = FT.S and tonumber(FT.S[key])
+    if not pct then pct = FT.DEFAULTS[key] end
+    return math.max(0, math.min(50, pct)) / 100
+end
+
+-- The deposit of a listing: kept by the auction house, given back when it sells, lost when it doesn't. A share of
+-- what a vendor pays for the item, by how long it runs. Posting, the game says it exactly (Sell.Deposit); away
+-- from the auction house (the deals) it is told from that share: as the game asked it last time at that house for
+-- that duration (learned on the Sell page), else WoW's own - 5% of the vendor price per 2 hours at your faction's,
+-- 25% at Blackwater (2 / 8 / 24 h: 5 / 20 / 60% and 25 / 100 / 300%).
+FT.DEPOSIT_DEFAULT = { faction = 0.05, neutral = 0.25 } -- per 2 hours
+local DEPOSIT_HOURS = { 2, 8, 24 }
+
+-- the share of the vendor price (and whether the game said it here), for a duration (1-3: the setting's when nil)
+function FT.DepositShare(house, duration)
+    local key = (house or FT.house) == "neutral" and "neutral" or "faction"
+    duration = duration or (FT.S and FT.S.sellDuration) or 2
+    local seen = FT.db and FT.db.depositSeen and FT.db.depositSeen[key]
+    local r = seen and seen[duration]
+    if type(r) == "table" and type(r.rate) == "number" then return r.rate, r end
+    local hours = (FT.Sell and FT.Sell.Hours and FT.Sell.Hours(duration)) or DEPOSIT_HOURS[duration] or 8
+    return FT.DEPOSIT_DEFAULT[key] * hours / 2, nil
+end
+
+-- a listing's deposit there (copper), nil when what a vendor pays isn't known
+function FT.DepositEstimate(house, itemID, qty, duration)
+    local v = FT.SellPriceKnown(itemID)
+    if not v then return nil end
+    return math.floor(v * (qty or 1) * FT.DepositShare(house, duration))
+end
+
+-- what the game asked for a listing here (online at this house): its share learned - when it is enough copper
+-- that the game's rounding says little
+function FT.LearnDeposit(itemID, qty, duration, deposit)
+    if not (FT.ahOpen and FT.db and itemID and duration and type(qty) == "number" and qty > 0) then return end
+    if type(deposit) ~= "number" or deposit < 100 then return end
+    local v = FT.SellPriceKnown(itemID)
+    if not v then return end
+    local rate = deposit / (v * qty)
+    if rate <= 0 or rate > 20 then return end
+    local key = FT.house == "neutral" and "neutral" or "faction"
+    FT.db.depositSeen = FT.db.depositSeen or {}
+    FT.db.depositSeen[key] = FT.db.depositSeen[key] or {}
+    local old = FT.db.depositSeen[key][duration]
+    if old and math.abs(old.rate - rate) < 0.001 then
+        old.at = time()
+    else
+        FT.db.depositSeen[key][duration] = { rate = rate, at = time() }
+    end
 end
 
 -- name -> item, of every item name seen (in this game language; of two items with one name, one of them)
@@ -560,6 +615,46 @@ function FT.ItemClass(itemID)
     if not (GetInstant and itemID) then return nil end
     local _, _, _, equipLoc, icon, classID, subClassID = GetInstant(itemID)
     return classID, subClassID, icon, equipLoc
+end
+
+-- The item classes in the order of the Market's category filter (the others after them, by number): trade goods,
+-- consumables, recipes, reagents, armor, weapons, miscellaneous, containers
+FT.ITEM_CLASSES = { 7, 0, 9, 5, 4, 2, 15, 1 }
+local CLASS_RANK = {}
+for i, c in ipairs(FT.ITEM_CLASSES) do CLASS_RANK[c] = i end
+local CLASS_FALLBACK = { [7] = "Trade goods", [0] = "Consumables", [9] = "Recipes", [5] = "Reagents", [4] = "Armor",
+    [2] = "Weapons", [15] = "Miscellaneous", [1] = "Containers" }
+local GetClassInfo = (C_Item and C_Item.GetItemClassInfo) or GetItemClassInfo
+local GetSubClassInfo = (C_Item and C_Item.GetItemSubClassInfo) or GetItemSubClassInfo
+
+function FT.ItemClassName(classID)
+    local name = classID and GetClassInfo and GetClassInfo(classID)
+    return (name and name ~= "") and name or L[CLASS_FALLBACK[classID] or "Other"]
+end
+
+-- an item's type for people: "Trade goods: Cloth" (the class alone when its subclass says no more)
+function FT.ItemTypeText(itemID)
+    local cls, sub = FT.ItemClass(itemID)
+    if not cls then return L["Other"] end
+    local cname = FT.ItemClassName(cls)
+    local sname = sub and GetSubClassInfo and GetSubClassInfo(cls, sub)
+    if not sname or sname == "" or sname == cname then return cname end
+    return cname .. ": " .. sname
+end
+
+-- its type as one number (class and subclass; nil: not known) - the items of one type have the same
+function FT.ItemTypeID(itemID)
+    local cls, sub = FT.ItemClass(itemID)
+    if not cls then return nil end
+    return cls * 1000 + (sub or 0)
+end
+
+-- a key to sort items by type: the class (in the order above), the subclass, then the name (nil: no item)
+function FT.ItemTypeKey(itemID)
+    if not itemID then return nil end
+    local cls, sub = FT.ItemClass(itemID)
+    local rank = cls and (CLASS_RANK[cls] or (100 + cls)) or 999
+    return string.format("%03d%03d", rank, sub or 999) .. FT.Fold(FT.Name(itemID) or "\255")
 end
 
 local requested = {}
@@ -762,6 +857,16 @@ SlashCmdList.FOREVERTRADING = function(msg)
         FT.debug = not FT.debug
         FT.Print("debug " .. tostring(FT.debug) .. (FT.debug and " - buying, posting and cancelling tell every step in chat" or ""))
         if FT.debug and FT.DebugReport then FT.DebugReport() end
+    elseif cmd == "calc" or cmd == "calculator" then
+        FT.Calc.Toggle()
+    elseif cmd == "cut" then
+        if rest == "reset" then
+            FT.S.cutFaction, FT.S.cutNeutral = FT.DEFAULTS.cutFaction, FT.DEFAULTS.cutNeutral
+            FT.Fire("FT_SETTINGS_CHANGED")
+            FT.CutReport()
+        else
+            FT.CutReport()
+        end
     elseif cmd == "scan" then
         if rest == "mine" or rest == "my" then
             FT.Scanner.AskMine()
@@ -795,6 +900,8 @@ SlashCmdList.FOREVERTRADING = function(msg)
         FT.Print("/ft share — " .. L["ask guild and group for fresh prices"] .. ",  /ft share test — " .. L["check which ways the exchange can use"])
         FT.Print("/ft news — " .. L["what's new"] .. ",  /ft tour — " .. L["the tour of ForeverTrading"])
         FT.Print("/ft perf — " .. L["how fast it works and the memory it takes"])
+        FT.Print("/ft cut — " .. L["the auction house cuts and deposits"] .. ",  /ft cut reset — " .. L["the cuts back to 5% and 15%"])
+        FT.Print("/ft calc — " .. L["the calculator"])
         FT.Print("/ft lang ru | en | auto,  /ft reset,  /ft github,  /ft support")
     end
 end

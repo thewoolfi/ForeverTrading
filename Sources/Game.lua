@@ -347,22 +347,45 @@ end
 -- item (all its stacks together), everything else one entry per bag slot.
 -- { id, count, gear, bag, slot (the first), link, slots = { { bag, slot, count }, ... } }
 local GetItem = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+-- an item that doesn't stack, as one version of it: its link up to its suffix ("of the Bear") - its unique number and
+-- what follows (the level it was seen at...) left out; copies alike in this go as one, the auction house lists them so
+local function VersionKey(id, link)
+    local str = type(link) == "string" and link:match("|H(item:[^|]+)|h")
+    if not str then return tostring(id) end
+    local parts, n = {}, 0
+    for field in (str .. ":"):gmatch("([^:]*):") do
+        n = n + 1
+        if n > 8 then break end -- item, id, enchant, four gems, suffix
+        parts[n] = field
+    end
+    return table.concat(parts, ":")
+end
+FT.VersionKey = VersionKey
+
 function FT.BagItems()
-    local byID, out = {}, {}
+    local byID, byVersion, out = {}, {}, {}
     for _, bag in ipairs(BagList()) do
         for slot = 1, (NumSlots and NumSlots(bag) or 0) do
             local id, count, isBound, link = SlotInfo(bag, slot)
             if id and not IsBound(bag, slot, isBound) then
                 local stack = select(8, GetItem(id))
                 if stack == 1 then
-                    -- this very item (another copy of it, another version, has its own)
-                    local guid
-                    if C_Item and C_Item.GetItemGUID and ItemLocation and ItemLocation.CreateFromBagAndSlot then
-                        local ok, g = pcall(C_Item.GetItemGUID, ItemLocation:CreateFromBagAndSlot(bag, slot))
-                        if ok then guid = g end
+                    -- one row per version: its copies together (another version has its own)
+                    local key = "v:" .. VersionKey(id, link)
+                    local e = byVersion[key]
+                    if not e then
+                        local guid
+                        if C_Item and C_Item.GetItemGUID and ItemLocation and ItemLocation.CreateFromBagAndSlot then
+                            local ok, g = pcall(C_Item.GetItemGUID, ItemLocation:CreateFromBagAndSlot(bag, slot))
+                            if ok then guid = g end
+                        end
+                        e = { id = id, count = 0, gear = true, key = key, bag = bag, slot = slot, link = link, guid = guid,
+                            slots = {} }
+                        byVersion[key] = e
+                        out[#out + 1] = e
                     end
-                    out[#out + 1] = { id = id, count = 1, gear = true, bag = bag, slot = slot, link = link, guid = guid,
-                        slots = { { bag, slot, 1 } } }
+                    e.count = e.count + 1
+                    e.slots[#e.slots + 1] = { bag, slot, 1 }
                 else
                     local e = byID[id]
                     if not e then

@@ -140,7 +140,7 @@ local function ReadMail()
     local index
     local twins = {} -- letters alike in this read (two auctions of one item ending together): each counts
     for i = 1, n do
-        local _, _, sender, subject, money, _, daysLeft = GetInboxHeaderInfo(i)
+        local _, _, _, subject, money, _, daysLeft = GetInboxHeaderInfo(i)
         local kind, name = Classify(subject)
         if kind and type(daysLeft) == "number" then
             local expires = now + math.floor(daysLeft * 86400)
@@ -157,12 +157,6 @@ local function ReadMail()
             if twins[twin] > Seen(key, expires) then
                 MarkSeen(key, expires)
                 if kind == "sold" then
-                    -- the cut this auction house takes: learned from the sale (a price large enough to tell it)
-                    local field = (FT.House.OfSender(sender) == "neutral") and "cutSeenNeutral" or "cutSeen"
-                    local seenCut = FT.db[field]
-                    if bid and type(cut) == "number" and bid >= 1000 and not (seenCut and (seenCut.at or 0) > at) then
-                        FT.db[field] = { rate = cut / bid, at = at }
-                    end
                     if invType and bid then
                         -- how many: the letter's count when it says one (Forever's say 0 for an item sold whole)
                         J.Add("S", id, (type(count) == "number" and count > 0) and count or 1, bid, cut, at)

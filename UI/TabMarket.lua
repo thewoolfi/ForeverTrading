@@ -67,18 +67,13 @@ local page, list, countText, overview, itemView, book, center, mats
 local LEFT_W, RIGHT_W = 372, 232
 local CARDS_H = 118 -- the indicator, signal and alert cards under the charts
 
-local GetClassInfo = (C_Item and C_Item.GetItemClassInfo) or GetItemClassInfo
 local GetSubClassInfo = (C_Item and C_Item.GetItemSubClassInfo) or GetItemSubClassInfo
-local CLASSES = { 7, 0, 9, 5, 4, 2, 15, 1 }
-local CLASS_FALLBACK = { [7] = "Trade goods", [0] = "Consumables", [9] = "Recipes", [5] = "Reagents", [4] = "Armor",
-    [2] = "Weapons", [15] = "Miscellaneous", [1] = "Containers" }
+-- the categories (Core.lua: also the order of the sort by type)
+local CLASSES = FT.ITEM_CLASSES
 local KNOWN = {}
 for _, c in ipairs(CLASSES) do KNOWN[c] = true end
 
-local function ClassName(id)
-    local name = GetClassInfo and GetClassInfo(id)
-    return (name and name ~= "") and name or L[CLASS_FALLBACK[id] or "Other"]
-end
+local ClassName = FT.ItemClassName
 
 ---------------------------------------------------------------------------
 -- The list
@@ -150,7 +145,18 @@ local function Filtered()
         if ok then out[#out + 1] = r end
     end
     local key, desc = state.sort, state.desc
-    if key == "name" then
+    if key == "type" then
+        -- by type: the categories in the filter's order, the subclass, the name (each type under a heading, below)
+        local keys = {}
+        for _, r in ipairs(out) do keys[r.id] = FT.ItemTypeKey(r.id) end
+        table.sort(out, function(a, b)
+            if keys[a.id] ~= keys[b.id] then
+                if desc then return keys[a.id] > keys[b.id] end
+                return keys[a.id] < keys[b.id]
+            end
+            return a.id < b.id
+        end)
+    elseif key == "name" then
         local names = {}
         for _, r in ipairs(out) do names[r.id] = FT.Fold(FT.Name(r.id) or "~") end
         table.sort(out, function(a, b)
@@ -172,8 +178,22 @@ local function Filtered()
             return a.id < b.id
         end)
     end
-    -- My recipes: the open item's materials under it
     local count = #out
+    -- by type: a heading over each type
+    if key == "type" then
+        local grouped, head = {}, nil
+        for _, r in ipairs(out) do
+            local g = r.cls and (r.cls * 1000 + (r.sub or 0)) or "?"
+            if not head or head.gkey ~= g then
+                head = { _group = true, gkey = g, title = r.cls and FT.ItemTypeText(r.id) or L["Other"], count = 0 }
+                grouped[#grouped + 1] = head
+            end
+            head.count = head.count + 1
+            grouped[#grouped + 1] = r
+        end
+        out = grouped
+    end
+    -- My recipes: the open item's materials under it
     if mine and state.open then
         for i, r in ipairs(out) do
             if r.id == state.open then
@@ -386,11 +406,15 @@ local function BuildList(parent)
 
     local sortOptions = {
         { "cap", L["Sort: market value"] }, { "ch1", L["Sort: 24h change"] }, { "ch7", L["Sort: 7d change"] },
-        { "price", L["Sort: price"] }, { "qty", L["Sort: listed"] }, { "name", L["Sort: name"] },
+        { "price", L["Sort: price"] }, { "qty", L["Sort: listed"] }, { "name", L["Sort: name"] }, { "type", L["Sort: type"] },
     }
+    -- the order chosen last time (kept between sessions)
+    local savedKey, savedDesc = UI.SavedSort("market")
+    if savedKey and (SORTS[savedKey] or savedKey == "name" or savedKey == "type") then state.sort, state.desc = savedKey, savedDesc end
     local sortDD = UI.Dropdown(panel, half, sortOptions, function(v)
         state.sort = v
-        state.desc = v ~= "name"
+        state.desc = v ~= "name" and v ~= "type"
+        UI.SaveSort("market", state.sort, state.desc)
         T.header:SetSort(v, state.desc)
         T.RefreshList()
     end)
@@ -412,17 +436,19 @@ local function BuildList(parent)
     countText:SetPoint("BOTTOMRIGHT", -12, 6)
 
     local cols = {
-        { key = "name", title = L["Item"], width = "fill", sort = "name", make = NameCell, cellHeight = 24 },
+        UI.TypeSortColumn({ key = "name", title = L["Item"], width = "fill", sort = "name", make = NameCell, cellHeight = 24 }),
         { key = "price", title = L["Price"], width = 70, justify = "RIGHT", sort = "price" },
         { key = "ch1", title = L["24h"], width = 52, justify = "RIGHT", sort = "ch1" },
         { key = "spark", title = L["7d"], width = 40, justify = "RIGHT", sort = "ch7", make = SparkCell, cellHeight = 16 },
     }
+    UI.SortHint(cols)
     T.header = UI.Header(panel, cols, function(key)
         if state.sort == key then
             state.desc = not state.desc
         else
-            state.sort, state.desc = key, key ~= "name"
+            state.sort, state.desc = key, key ~= "name" and key ~= "type"
         end
+        UI.SaveSort("market", state.sort, state.desc)
         T.header:SetSort(state.sort, state.desc)
         T.sortDD:SetValue(state.sort)
         T.RefreshList()

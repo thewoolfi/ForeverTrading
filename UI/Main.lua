@@ -579,11 +579,44 @@ local function Build()
         if FT.currentTab == "settings" then FT.SelectTab(lastPage) else FT.SelectTab("settings") end
     end)
 
+    -- the calculator: a window of its own (UI/Calc.lua)
+    local calcBtn = CreateFrame("Button", nil, header)
+    calcBtn:SetSize(28, 28)
+    calcBtn:SetPoint("RIGHT", gearBtn, "LEFT", -2, 0)
+    calcBtn.hover = UI.RoundTex(calcBtn, "BACKGROUND", "bg2", 1)
+    calcBtn.hover:SetAllPoints()
+    calcBtn.hover:Hide()
+    calcBtn.glyph = UI.CalcGlyph(calcBtn, 18, "muted")
+    calcBtn.glyph:SetPoint("CENTER")
+    function calcBtn:Update()
+        self.glyph:SetColor((FT.Calc.IsOpen() and "accent") or (self:IsMouseOver() and "text") or "muted")
+    end
+    calcBtn:SetScript("OnEnter", function(self)
+        self.hover:Show()
+        self:Update()
+        UI.TipText(self, L["Calculator"], {
+            L["Money sums for trading: 12g 50s * 20 - 15%"],
+            { L["Shift+click"], L["an item while typing in it: its price"] },
+            { L["Alt+click"], L["an item in ForeverTrading: into the calculator (it opens by itself)"] },
+            { "/ft calc", L["open it from chat"] },
+        })
+    end)
+    calcBtn:SetScript("OnLeave", function(self)
+        self.hover:Hide()
+        self:Update()
+        GameTooltip:Hide()
+    end)
+    calcBtn:SetScript("OnClick", function(self)
+        FT.Calc.Toggle()
+        self:Update()
+    end)
+    FT.On("FT_CALC_SHOWN", function() calcBtn:Update() end)
+
     scanText = UI.Text(header, 11, "muted", "RIGHT")
-    scanText:SetPoint("RIGHT", gearBtn, "LEFT", -14, 0)
+    scanText:SetPoint("RIGHT", calcBtn, "LEFT", -12, 0)
     scanDot = UI.Dot(header, 7, "dim", 1, "OVERLAY")
     scanDot:SetPoint("RIGHT", scanText, "LEFT", -7, 0)
-    BuildScanBox(header, scanDot, gearBtn)
+    BuildScanBox(header, scanDot, calcBtn)
     FT.UpdateScanBox()
     -- what the tour points at
     FT.MainRefs = { nav = nav, pill = pill, house = houseChip, gear = gearBtn, scan = scanBox }
@@ -790,15 +823,53 @@ FT.On("FT_AH_CHANGED", function()
 end)
 
 ---------------------------------------------------------------------------
--- In place of the auction house window (Settings): talking to an auctioneer opens ForeverTrading. The game's
--- window stays open behind it, unseen (closing it would end the visit): see-through and off the screen. The
--- pill in the header shows whether you are at the auction house and brings the game's window back for buying
--- and selling (and Auctionator). Walking away ends the visit: the terminal goes "offline".
+-- In place of the auction house window (Settings): talking to an auctioneer opens ForeverTrading. The auction
+-- house window stays open behind it, unseen (closing it would end the visit): see-through and off the screen. The
+-- pill in the header shows whether you are at the auction house and brings the window back for buying and selling
+-- (and Auctionator). Walking away ends the visit: the terminal goes "offline".
+-- TradeSkillMaster shows a window of its own instead of the game's, and keeps the game's off the screen itself (it
+-- watches where the game's window is put: that one isn't touched then): its window is the one hidden.
 ---------------------------------------------------------------------------
-local ahHidden, ahPoints, ahClamped, pill
+local hidden, pill -- the window hidden behind ForeverTrading: { frame, points, clamped, alpha, tsm }
+local shownByYou     -- you brought the window back (the pill): not hidden again by itself this visit
 
 local function AHFrame()
     return AuctionHouseFrame or AuctionFrame
+end
+
+-- TradeSkillMaster's auction house window shown (TSM_API.IsUIVisible("AUCTION")) - and the frame: one of TSM's
+-- application windows, named by their address in UISpecialFrames - of those shown, the one raised last (TSM raises
+-- it as it opens), the biggest
+local function TSMOn()
+    if not (TSM_API and TSM_API.IsUIVisible) then return false end
+    local ok, visible = pcall(TSM_API.IsUIVisible, "AUCTION")
+    return ok and visible == true
+end
+
+local function TSMAuctionFrame()
+    if not TSMOn() then return nil end
+    local best, bestLevel, bestArea
+    for _, name in ipairs(UISpecialFrames or {}) do
+        if type(name) == "string" and name:sub(1, 7) == "table: " then
+            local f = _G[name]
+            if type(f) == "table" and f.IsShown and f.GetFrameLevel and f:IsShown() then
+                local level, area = f:GetFrameLevel(), (f:GetWidth() or 0) * (f:GetHeight() or 0)
+                if not best or level > bestLevel or (level == bestLevel and area > bestArea) then
+                    best, bestLevel, bestArea = f, level, area
+                end
+            end
+        end
+    end
+    return best
+end
+
+-- the auction house window on the screen: TSM's when it shows its own, else the game's (nil: TSM's not found - the
+-- game's is TSM's to keep then); true when it is TSM's
+local function TheAHWindow()
+    local tsm = TSMAuctionFrame()
+    if tsm then return tsm, true end
+    if TSMOn() then return nil end
+    return AHFrame(), false
 end
 
 local function OffScreen(f)
@@ -808,25 +879,29 @@ local function OffScreen(f)
 end
 
 local function HideAHWindow()
-    local f = AHFrame()
-    if not f or ahHidden then return end
-    ahPoints = {}
-    for i = 1, f:GetNumPoints() do ahPoints[i] = { f:GetPoint(i) } end
-    ahClamped = f.IsClampedToScreen and f:IsClampedToScreen()
-    ahHidden = true
+    if hidden then return end
+    local f, tsm = TheAHWindow()
+    if not f then return end
+    local points = {}
+    for i = 1, f:GetNumPoints() do points[i] = { f:GetPoint(i) } end
+    hidden = { frame = f, points = points, clamped = f.IsClampedToScreen and f:IsClampedToScreen(), alpha = f:GetAlpha(),
+        tsm = tsm }
     if f.SetClampedToScreen then f:SetClampedToScreen(false) end
     OffScreen(f)
 end
 
 local function ShowAHWindow()
-    local f = AHFrame()
-    if not f or not ahHidden then return end
-    ahHidden = false
-    f:SetAlpha(1)
-    if f.SetClampedToScreen and ahClamped ~= nil then f:SetClampedToScreen(ahClamped) end
+    local h = hidden
+    if not h then return end
+    hidden = nil
+    local f = h.frame
+    f:SetAlpha((h.alpha and h.alpha > 0.05) and h.alpha or 1)
+    if f.SetClampedToScreen and h.clamped ~= nil then f:SetClampedToScreen(h.clamped) end
     f:ClearAllPoints()
-    for _, p in ipairs(ahPoints or {}) do f:SetPoint(unpack(p)) end
-    if not (ahPoints and ahPoints[1]) then f:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 16, -116) end
+    for _, p in ipairs(h.points) do f:SetPoint(unpack(p)) end
+    if not h.points[1] then
+        if h.tsm then f:SetPoint("CENTER") else f:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 16, -116) end
+    end
 end
 
 -- the game puts its windows back in place now and then: ours stays out of sight
@@ -835,10 +910,28 @@ local function HookPanels()
     if hookedPanels or not UpdateUIPanelPositions then return end
     hookedPanels = true
     hooksecurefunc("UpdateUIPanelPositions", function()
-        local f = AHFrame()
-        if ahHidden and f then OffScreen(f) end
+        if hidden and not hidden.tsm then OffScreen(hidden.frame) end
     end)
 end
+
+-- While a window is hidden: put back out of sight when it comes back (TSM redraws its window: a new scale, a size);
+-- closed by its owner (the visit over, Esc) - as it was again, before TSM gives that frame to another of its windows
+local keeper = CreateFrame("Frame")
+keeper.t = 0
+keeper:SetScript("OnUpdate", function(self, elapsed)
+    self.t = self.t + elapsed
+    if self.t < 0.5 then return end
+    self.t = 0
+    local h = hidden
+    if not h then return end
+    if not h.frame:IsShown() then
+        ShowAHWindow()
+        FT.UpdateAHPill()
+        return
+    end
+    local left = h.frame:GetLeft()
+    if h.frame:GetAlpha() > 0.05 or (left and left > -10) then OffScreen(h.frame) end
+end)
 
 function FT.UpdateAHPill()
     if not pill then return end
@@ -875,8 +968,12 @@ function FT.BuildAHPill(header)
                 H.Name(FT.atHouse), H.Name()))
         elseif not FT.ahOpen then
             UI.TipText(self, L["Auction house: offline"], L["Talk to an auctioneer. Until then: the last known prices."])
-        elseif ahHidden then
+        elseif hidden and hidden.tsm then
+            UI.TipText(self, L["Auction house: online"], L["TradeSkillMaster's auction house window is hidden behind ForeverTrading. Click: show it."])
+        elseif hidden then
             UI.TipText(self, L["Auction house: online"], L["The game's auction house window is hidden behind ForeverTrading. Click: show it (buying, selling, Auctionator)."])
+        elseif TSMOn() then
+            UI.TipText(self, L["Auction house: online"], L["Click: hide TradeSkillMaster's auction house window behind ForeverTrading (Settings: open ForeverTrading in its place)."])
         else
             UI.TipText(self, L["Auction house: online"], L["Click: hide the game's auction house window behind ForeverTrading (Settings: open ForeverTrading in its place)."])
         end
@@ -1014,9 +1111,11 @@ end)
 -- the game's window or ours in front, while you are at the auction house
 function FT.ToggleAHWindow()
     if not FT.ahHere then return end
-    if ahHidden then
+    if hidden then
+        shownByYou = true
         ShowAHWindow()
     else
+        shownByYou = false
         FT.Show()
         HookPanels()
         HideAHWindow()
@@ -1026,12 +1125,20 @@ end
 
 -- the game's window on the screen (when it was hidden behind ForeverTrading)
 function FT.ShowGameAH()
-    if FT.ahHere and ahHidden then ShowAHWindow() end
+    if FT.ahHere and hidden then
+        shownByYou = true
+        ShowAHWindow()
+    end
 end
 
--- the terminal closed with the game's window hidden: the visit ends (no unseen auction house left open)
+-- the terminal closed with the auction house window hidden: the visit ends (no unseen auction house left open).
+-- TSM's: the auction house is closed (TSM closes its window then; the keeper puts it back as it was)
 function FT.LeaveAH()
-    if not (ahHidden and FT.ahHere) then return end
+    if not (hidden and FT.ahHere) then return end
+    if hidden.tsm then
+        if C_AuctionHouse and C_AuctionHouse.CloseAuctionHouse then pcall(C_AuctionHouse.CloseAuctionHouse) end
+        return
+    end
     local f = AHFrame()
     ShowAHWindow()
     if f and HideUIPanel then
@@ -1052,14 +1159,23 @@ local function Replace()
 end
 
 -- The game (and other addons: Auctionator's tabs...) may put its window back on the screen in the first moments
--- after it opens - the very first time above all, when the game loads it: looked at again for two seconds.
+-- after it opens - the very first time above all, when the game loads it: looked at again for two seconds. TSM's
+-- window shown after the game's was hidden: the game's back to TSM (it keeps it away itself), TSM's hidden.
 local function KeepReplaced()
     for _, delay in ipairs({ 0.15, 0.4, 0.8, 1.3, 2 }) do
         C_Timer.After(delay, function()
-            local f = AHFrame()
-            if not (ahHidden and f and FT.ahHere) then return end
-            local left = f:GetLeft()
-            if f:GetAlpha() > 0.05 or (left and left > -10) then OffScreen(f) end
+            if not (FT.ahHere and FT.S.replaceAH) then return end
+            if hidden and not hidden.tsm and TSMOn() then
+                ShowAHWindow()
+                HideAHWindow()
+                FT.UpdateAHPill()
+            elseif not hidden and not shownByYou then
+                HideAHWindow()
+            end
+            local h = hidden
+            if not h then return end
+            local left = h.frame:GetLeft()
+            if h.frame:GetAlpha() > 0.05 or (left and left > -10) then OffScreen(h.frame) end
         end)
     end
 end
@@ -1080,6 +1196,7 @@ end)
 FT.On("FT_READY", HookAHShow)
 
 FT.On("AUCTION_HOUSE_SHOW", function()
+    shownByYou = false
     FT.UpdateAHPill()
     HookAHShow()
     if not FT.S.replaceAH then return end

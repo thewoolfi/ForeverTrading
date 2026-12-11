@@ -173,8 +173,14 @@ local function DealText(d)
     local text
     if d.kind == "HOUSES" then
         local H = FT.House
-        text = string.format(L["%s each at %s, %s at %s: +%s each after its cut"], Money(d.unit), H.Name(d.buyHouse),
-            Money(d.target), H.Name(d.sellHouse), Money(d.perUnit))
+        if d.minLot and d.median then
+            -- both prices there: the lowest lot and the median (the deal counts on the lower)
+            text = string.format(L["%s each at %s; at %s lowest %s, median %s: +%s each after its cut"], Money(d.unit),
+                H.Name(d.buyHouse), H.Name(d.sellHouse), Money(d.minLot), Money(d.median), Money(d.perUnit))
+        else
+            text = string.format(L["%s each at %s, %s at %s: +%s each after its cut"], Money(d.unit), H.Name(d.buyHouse),
+                Money(d.target), H.Name(d.sellHouse), Money(d.perUnit))
+        end
         local qty = d.noBook and L["the cheapest lot"] or string.format(L["%s pcs"], FT.Num(d.qty))
         -- only in your list now (the deal itself is gone): when you took it on
         if d.carried then
@@ -205,10 +211,21 @@ local function DealTip(row, d)
         GameTooltip:AddLine(string.format(L["Buy at %s: %s for %s (price of %s)"], H.Name(d.buyHouse), qty, Money(d.cost),
             FT.Ago(d.t)), 0.85, 0.87, 0.9, true)
         GameTooltip:AddLine(string.format(L["Carry it to %s and list it at %s each: its cut there is %s (the deposit comes back when it sells; unsold, it is lost)."],
-            H.Name(d.sellHouse), Money(d.target), string.format("%.0f%%", (d.cut or 0) * 100)), 0.85, 0.87, 0.9, true)
+            H.Name(d.sellHouse), Money(d.target), string.format("%g%%", (d.cut or 0) * 100)), 0.85, 0.87, 0.9, true)
+        if d.minLot and d.median then
+            local how = d.medianHow == "sales" and string.format(L["of %s sales in 14 days"], FT.Num(d.medianN or 0))
+                or string.format(L["of the day lows of %s days - no sale seen"], FT.Num(d.medianN or 0))
+            GameTooltip:AddLine(string.format(L["There: the lowest lot %s, the median %s (%s). The deal counts on the lower."],
+                Money(d.minLot), Money(d.median), how), 0.85, 0.87, 0.9, true)
+            local function Each(price)
+                local v = price * (1 - (d.cut or 0)) - d.unit
+                return FT.C(v > 0 and "up" or "down", (v > 0 and "+" or "-") .. Money(math.abs(v)))
+            end
+            GameTooltip:AddLine(string.format(L["Each after its cut: at the lowest lot %s, at the median %s."], Each(d.minLot),
+                Each(d.median)), 0.85, 0.87, 0.9, true)
+        end
         local there = {}
         if d.there then there[#there + 1] = string.format(L["listed there: %s"], FT.Num(d.there)) end
-        if d.usual then there[#there + 1] = string.format(L["usual there: %s"], Money(d.usual)) end
         if d.sales then there[#there + 1] = L["sells there"] .. " " .. FT.Sales.PerDayText(d.sales) end
         there[#there + 1] = string.format(L["price there: %s"], FT.Ago(d.sellT))
         GameTooltip:AddLine(table.concat(there, ", "), 0.6, 0.62, 0.66, true)
@@ -216,8 +233,15 @@ local function DealTip(row, d)
             GameTooltip:AddLine(string.format(L["%s pcs are this cheap: no more than %s - more doesn't sell there in two days."],
                 FT.Num(d.cheap), FT.Num(d.qty)), 0.95, 0.75, 0.3, true)
         end
+        if d.deposit then
+            GameTooltip:AddLine(string.format(L["Deposit there: ~%s each for %d h - back when it sells, lost if it doesn't (the profit covers one)."],
+                Money(d.deposit), FT.Sell.Hours(FT.S.sellDuration or 2)), 0.6, 0.62, 0.66, true)
+        end
         if d.thin then
             GameTooltip:AddLine(L["Fewer than 3 days of prices there: look at its order book before buying much."], 0.95, 0.75, 0.3, true)
+        end
+        if d.unproven then
+            GameTooltip:AddLine(L["No sale of it seen there yet: the price is its usual one there, not what it sold for."], 0.95, 0.75, 0.3, true)
         end
         GameTooltip:AddLine(string.format(L["Profit: %s"], Money(d.profit)), 0.4, 0.85, 0.5, true)
         if d.noBook then
@@ -239,6 +263,10 @@ local function DealTip(row, d)
     else
         GameTooltip:AddLine(string.format(L["List them again at %s each (the auction house's cut is counted; the deposit comes back when they sell)."],
             Money(d.target)), 0.85, 0.87, 0.9, true)
+        if d.deposit then
+            GameTooltip:AddLine(string.format(L["Deposit: ~%s each for %d h - lost if it doesn't sell (the profit covers one)."],
+                Money(d.deposit), FT.Sell.Hours(FT.S.sellDuration or 2)), 0.6, 0.62, 0.66, true)
+        end
     end
     GameTooltip:AddLine(string.format(L["Profit: %s"], Money(d.profit)), 0.4, 0.85, 0.5, true)
     if d.noBook then

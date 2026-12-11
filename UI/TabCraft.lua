@@ -228,12 +228,19 @@ local function BuildTable(p)
             tip = L["How the crafted item's price moved in 7 days."] },
         { key = "signal", title = L["Signal"], width = 80, justify = "CENTER", sort = "signal", make = BadgeCell, cellHeight = 18 },
     }
+    -- the order chosen last time (kept between sessions)
+    local savedKey, savedDesc = UI.SavedSort("craft.recipes")
+    for _, c in ipairs(cols) do
+        if c.sort and c.sort == savedKey then state.sort, state.desc = savedKey, savedDesc end
+    end
+    UI.SortHint(cols)
     T.header = UI.Header(panel, cols, function(key)
         if state.sort == key then
             state.desc = not state.desc
         else
             state.sort, state.desc = key, key ~= "name"
         end
+        UI.SaveSort("craft.recipes", state.sort, state.desc)
         T.header:SetSort(state.sort, state.desc)
         T.RefreshList(true)
     end)
@@ -627,14 +634,27 @@ local function BuildQueue(p)
     -- the queued recipes
     f.left = UI.Panel(f, "bg1", "line")
     local cols = {
-        { key = "name", title = L["Recipe"], width = "fill", make = NameCell, cellHeight = 26 },
-        { key = "crafts", title = L["Crafts"], width = 104, justify = "CENTER", make = CraftsCell, cellHeight = 22 },
-        { key = "makes", title = L["Makes"], width = 56, justify = "RIGHT" },
-        { key = "profit", title = L["Profit"], width = 86, justify = "RIGHT" },
-        { key = "days", title = L["To sell"], width = 64, justify = "RIGHT",
+        { key = "name", title = L["Recipe"], width = "fill", sort = "name", make = NameCell, cellHeight = 26 },
+        { key = "crafts", title = L["Crafts"], width = 104, justify = "CENTER", sort = "crafts", make = CraftsCell, cellHeight = 22 },
+        { key = "makes", title = L["Makes"], width = 56, justify = "RIGHT", sort = "makes" },
+        { key = "profit", title = L["Profit"], width = 86, justify = "RIGHT", sort = "profit" },
+        { key = "days", title = L["To sell"], width = 64, justify = "RIGHT", sort = "days",
             tip = L["How long what the crafts make takes to sell at what really sells a day (seen from the listings)."] },
     }
-    f.lhead = UI.Header(f.left, cols)
+    f.lsort = UI.Sorter("craft.queue", {
+        keys = {
+            name = function(x) return FT.Name(x.r.output) or x.r.name end,
+            crafts = function(x) return x.crafts end,
+            makes = function(x) return x.makes end,
+            profit = function(x) return x.profit end,
+            days = function(x) return x.days end,
+        },
+        text = { name = true },
+        asc = { days = true },
+        tie = function(a, b) return a.r.key < b.r.key end,
+        default = "profit", desc = true,
+    })
+    f.lhead = f.lsort:Header(f.left, cols, function() T.RefreshQueue() end)
     f.lhead:SetPoint("TOPLEFT", 1, -1)
     f.lhead:SetPoint("TOPRIGHT", -1, -1)
     f.list = UI.List(f.left, {
@@ -676,13 +696,26 @@ local function BuildQueue(p)
     -- what to buy for all of it
     f.right = UI.Panel(f, "bg1", "line")
     local mcols = {
-        { key = "name", title = L["Material"], width = "fill", make = NameCell, cellHeight = 26 },
-        { key = "need", title = L["Need"], width = 50, justify = "RIGHT" },
-        { key = "have", title = L["Have"], width = 50, justify = "RIGHT" },
-        { key = "buy", title = L["Buy"], width = 50, justify = "RIGHT" },
-        { key = "cost", title = L["Costs"], width = 90, justify = "RIGHT" },
+        UI.TypeSortColumn({ key = "name", title = L["Material"], width = "fill", sort = "name", make = NameCell, cellHeight = 26 }),
+        { key = "need", title = L["Need"], width = 50, justify = "RIGHT", sort = "need" },
+        { key = "have", title = L["Have"], width = 50, justify = "RIGHT", sort = "have" },
+        { key = "buy", title = L["Buy"], width = 50, justify = "RIGHT", sort = "buy" },
+        { key = "cost", title = L["Costs"], width = 90, justify = "RIGHT", sort = "cost" },
     }
-    f.rhead = UI.Header(f.right, mcols)
+    f.rsort = UI.ItemSorter("craft.materials", function(m) return m.id end, {
+        keys = {
+            name = function(m) return FT.Name(m.id) end,
+            need = function(m) return m.need end,
+            have = function(m) return m.have end,
+            buy = function(m) return m.buy end,
+            -- nothing left to buy costs nothing; to buy without a price: not known
+            cost = function(m) return m.buy == 0 and 0 or m.cost end,
+        },
+        text = { name = true },
+        tie = function(a, b) return a.id < b.id end,
+        own = L["what is left to buy first, the costliest first"],
+    })
+    f.rhead = f.rsort:Header(f.right, mcols, function() T.RefreshQueue() end)
     f.rhead:SetPoint("TOPLEFT", 1, -1)
     f.rhead:SetPoint("TOPRIGHT", -1, -1)
     f.mats = UI.List(f.right, {
@@ -761,8 +794,10 @@ function T.RefreshQueue()
     local f = queueView
     if not (f and f:IsShown()) then return end
     local rows, mats, tot = FT.Queue.Plan()
+    f.lsort:Sort(rows)
+    f.rsort:Sort(mats)
     f.list:SetItems(rows, true)
-    f.mats:SetItems(mats, true)
+    f.mats:SetItems(f.rsort:Shown(mats), true)
     local parts = {}
     if #rows > 0 then
         parts[#parts + 1] = string.format(L["%d crafts"], tot.crafts)

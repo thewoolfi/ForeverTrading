@@ -18,10 +18,17 @@ local olist, oform, viewSeg, bagsHeader, ownHeader, ownButtons
 -- view: "bags" (post from your bags) or "owned" (your auctions); okey: the auction chosen
 local state = { key = nil, search = "", auto = true, view = "bags", okey = nil }
 local entries = {}
+-- the lists' orders by their columns (UI.Sorter): made with the page
+local bagsSort, ownSort
+-- a sell signal as a number to sort by: worth selling first, the strongest first
+local SIGNAL_RANK = { SELL = 4, HOLD = 3, FAIR = 2, NODATA = 1 }
+local function SignalRank(signal, strength)
+    return (SIGNAL_RANK[signal] or 0) * 10 + (strength or 0)
+end
 
--- goods by item; gear by the very item (its GUID), not by the bag slot it happens to be in
+-- goods by item; items that don't stack by their version (its copies are one row), not by the bag slot they are in
 local function KeyOf(e)
-    if e.gear then return e.guid or ((e.link or e.id) .. "@" .. e.bag .. ":" .. e.slot) end
+    if e.gear then return e.key or e.guid or ((e.link or e.id) .. "@" .. e.bag .. ":" .. e.slot) end
     return e.id
 end
 
@@ -56,13 +63,17 @@ local function Rows()
         local c = FT.Carry.Get(e.id)
         e.carry = (c and c.sell == FT.house) and c or nil
     end
-    table.sort(out, function(a, b)
-        if a.repost ~= b.repost then return a.repost end
-        if (a.carry ~= nil) ~= (b.carry ~= nil) then return a.carry ~= nil end
-        local va, vb = a.value or -1, b.value or -1
-        if va ~= vb then return va > vb end
-        return a.id < b.id
-    end)
+    -- by the column clicked, else its own order: to post again, brought, then the most valuable
+    if not (bagsSort and bagsSort:Sort(out)) then
+        table.sort(out, function(a, b)
+            if a.repost ~= b.repost then return a.repost end
+            if (a.carry ~= nil) ~= (b.carry ~= nil) then return a.carry ~= nil end
+            local va, vb = a.value or -1, b.value or -1
+            if va ~= vb then return va > vb end
+            if a.id ~= b.id then return a.id < b.id end
+            return tostring(KeyOf(a)) < tostring(KeyOf(b))
+        end)
+    end
     return out, sum
 end
 
@@ -101,16 +112,34 @@ local function BuildList(p)
     end)
 
     local cols = {
-        { key = "name", title = L["Item"], width = "fill", make = NameCell, cellHeight = 24 },
-        { key = "count", title = L["Qty"], width = 42, justify = "RIGHT" },
-        { key = "price", title = L["Price"], width = 70, justify = "RIGHT" },
-        { key = "signal", title = L["Signal"], width = 80, justify = "CENTER", make = function(row) return UI.Badge(row, 78, 18) end,
-            cellHeight = 18 },
+        UI.TypeSortColumn({ key = "name", title = L["Item"], width = "fill", sort = "name", make = NameCell, cellHeight = 24 }),
+        { key = "count", title = L["Qty"], width = 42, justify = "RIGHT", sort = "count" },
+        { key = "price", title = L["Price"], width = 70, justify = "RIGHT", sort = "price" },
+        { key = "signal", title = L["Signal"], width = 80, justify = "CENTER", sort = "signal",
+            make = function(row) return UI.Badge(row, 78, 18) end, cellHeight = 18 },
     }
-    local header = UI.Header(panel, cols)
+    bagsSort = UI.ItemSorter("sell.bags", function(e) return e.id end, {
+        keys = {
+            name = function(e) return FT.Name(e.id) end,
+            count = function(e) return e.count end,
+            price = function(e) return e.price end,
+            signal = function(e) return SignalRank(e.signal, e.strength) end,
+        },
+        text = { name = true },
+        -- alike: the most valuable first, then one item's pieces of gear in a steady order
+        tie = function(a, b)
+            local va, vb = a.value or -1, b.value or -1
+            if va ~= vb then return va > vb end
+            if a.id ~= b.id then return a.id < b.id end
+            return tostring(KeyOf(a)) < tostring(KeyOf(b))
+        end,
+        own = L["to post again and brought first, then the most valuable"],
+    })
+    local header = bagsSort:Header(panel, cols, function() T.RefreshList() end)
     header:SetPoint("TOPLEFT", 1, -70)
     header:SetPoint("TOPRIGHT", -1, -70)
     bagsHeader = header
+    T.bagsHeader = header -- the tour points at it
 
     list = UI.List(panel, {
         rowHeight = 26,
@@ -119,7 +148,8 @@ local function BuildList(p)
         update = function(row, e)
             local c = row.cells.name
             c.icon:SetItem(e.id)
-            c.text:SetText(FT.ItemText(e.id) .. (e.repost and FT.C("accent", " " .. L["post again"]) or "")
+            -- an item that doesn't stack: its version shows ("of the Bear")
+            c.text:SetText((e.gear and e.link or FT.ItemText(e.id)) .. (e.repost and FT.C("accent", " " .. L["post again"]) or "")
                 .. (e.carry and FT.C("accent", " " .. L["brought"]) or ""))
             row.cells.count:SetText(FT.Num(e.count))
             row.cells.price:SetText(e.price and FT.Money(e.price, "short") or FT.C("dim", "—"))
@@ -149,7 +179,7 @@ function T.RefreshList()
     if state.view == "owned" then return T.RefreshOwned() end
     local rows, sum = Rows()
     list:SetEmptyText(state.search ~= "" and L["Nothing matches"] or L["Nothing in your bags the auction house would take."])
-    list:SetItems(rows, true)
+    list:SetItems(bagsSort:Shown(rows), true)
     totalText:SetText(sum > 0 and string.format(L["worth %s"], FT.Money(sum, "short")) or "")
 end
 
@@ -319,9 +349,16 @@ local function BuildForm(p)
 end
 
 -- the most that can go in one posting: stackable goods all your stacks; anything else one item per auction
+-- how many can go in one posting: goods all their stacks; items that don't stack all their copies alike (each its
+-- own auction - as many as the auction house says it would take); other items one
 function T.MaxQty(e)
-    if e.gear then return 1 end
     local loc = FT.Sell.Location(e.bag, e.slot)
+    if e.gear then
+        local n = e.count or 1
+        local can = FT.Sell.AvailableCount(loc)
+        if can and can > 0 then n = math.min(n, can) end
+        return math.max(1, n)
+    end
     if FT.Sell.Kind(loc) == "item" then return 1 end
     return e.count
 end
@@ -443,7 +480,9 @@ function T.ShowForm(keep)
     f.name:SetText(e.gear and e.link or FT.ItemText(e.id, 40))
     local kind = FT.Sell.Kind(FT.Sell.Location(e.bag, e.slot))
     local parts = { string.format(L["in your bags: %s"], FT.Num(e.count)) }
-    if e.gear or kind == "item" then
+    if e.gear and e.count > 1 then
+        parts[#parts + 1] = L["several at once, each its own auction"]
+    elseif e.gear or kind == "item" then
         parts[#parts + 1] = L["posted one at a time"]
     else
         parts[#parts + 1] = L["all your stacks in one posting"]
@@ -458,8 +497,8 @@ function T.ShowForm(keep)
     Facts(e)
     local max = T.MaxQty(e)
     f.qtyOf:SetText(string.format(L["of %s"], FT.Num(max)))
-    if f.qty.SetEnabled then f.qty:SetEnabled(not e.gear) end
-    f.max:SetShown(not e.gear)
+    if f.qty.SetEnabled then f.qty:SetEnabled(max > 1) end
+    f.max:SetShown(max > 1)
     if not keep then
         state.auto = true
         f.qty:SetValue("1")
@@ -492,6 +531,7 @@ function T.UpdateSummary()
     local total = unit and unit * qty or nil
     local cut = total and math.floor(total * FT.Cut())
     local deposit = qty > 0 and FT.Sell.Deposit(kind, e.id, loc, dur, qty) or nil
+    if deposit then FT.LearnDeposit(e.id, qty, dur, deposit) end
     f.total:SetText(total and FT.Money(total) or FT.C("dim", "—"))
     f.deposit:SetText(deposit and FT.Money(deposit) or FT.C("dim", "—"))
     f.cut:SetText(cut and FT.Money(cut) or FT.C("dim", "—"))
@@ -508,14 +548,15 @@ function T.UpdateSummary()
     end
 end
 
--- the bag slot of the entry as it is now (things move in bags): the same item - for gear the very same one
+-- the bag slot of the entry as it is now (things move in bags): the same item - for one that doesn't stack a copy of
+-- the same version
 local function FindLocation(e)
     for _, s in ipairs(e.slots) do
         local l = FT.Sell.Location(s[1], s[2])
         if l and (not (C_Item and C_Item.GetItemID) or C_Item.GetItemID(l) == e.id) then
-            if not (e.gear and e.guid and C_Item.GetItemGUID) then return l end
-            local ok, guid = pcall(C_Item.GetItemGUID, l)
-            if ok and guid == e.guid then return l end
+            if not e.gear then return l end
+            local link = C_Item and C_Item.GetItemLink and C_Item.GetItemLink(l)
+            if not (link and e.key) or ("v:" .. FT.VersionKey(e.id, link)) == e.key then return l end
         end
     end
     return nil
@@ -537,7 +578,8 @@ function T.Post()
         FT.Print(L["The auction house doesn't take this item."])
         return
     end
-    local qty = kind == "commodity" and math.min(tonumber(form.qty:GetText()) or 0, T.MaxQty(e)) or 1
+    -- goods by quantity; copies of an item that doesn't stack several at once (each its own auction); others one
+    local qty = (kind == "commodity" or e.gear) and math.min(tonumber(form.qty:GetText()) or 0, T.MaxQty(e)) or 1
     local unit = FT.Sell.Price(form.price:GetValue())
     local dur = form.dur.value or FT.S.sellDuration or 2
     FT.Debug("sell: qty", qty, "unit", unit, "duration", dur)
@@ -553,6 +595,7 @@ function T.Post()
     FT.Sell.Post({
         kind = kind, itemID = e.id, loc = loc, guid = guid, qty = qty, unit = unit, duration = dur, link = link,
         deposit = FT.Sell.Deposit(kind, e.id, loc, dur, qty), warnings = warnings, severe = severe,
+        multi = kind ~= "commodity" and qty > 1,
     })
 end
 
@@ -698,24 +741,62 @@ local function OwnedRows()
         local name = FT.Name(a.itemID)
         if not search or (name and FT.Fold(name):find(search, 1, true)) then out[#out + 1] = a end
     end
-    -- undercut first, then the most valuable
-    table.sort(out, function(x, y)
-        if (x.low ~= nil) ~= (y.low ~= nil) then return x.low ~= nil end
-        local vx, vy = (x.unit or 0) * x.qty, (y.unit or 0) * y.qty
-        if vx ~= vy then return vx > vy end
-        return (x.auctionID or 0) < (y.auctionID or 0)
-    end)
+    -- by the column clicked, else its own order: undercut first, then the most valuable
+    if not (ownSort and ownSort:Sort(out)) then
+        table.sort(out, function(x, y)
+            if (x.low ~= nil) ~= (y.low ~= nil) then return x.low ~= nil end
+            local vx, vy = (x.unit or 0) * x.qty, (y.unit or 0) * y.qty
+            if vx ~= vy then return vx > vy end
+            return (x.auctionID or 0) < (y.auctionID or 0)
+        end)
+    end
     return out, value, under, readAt
+end
+
+-- what the Lowest column shows: the lowest under yours (undercut), else the market's lowest; nothing once sold
+local function OwnedLow(a)
+    if a.sold then return nil end
+    if a.low then return a.low end
+    local p, _, _, _, gone = FT.Price(a.itemID)
+    return (p and not gone) and p or nil
+end
+
+-- seconds it has left (TimeLeft's count; a band: its longest), nil once sold or ended
+local BAND_SECONDS = { [0] = 1800, [1] = 7200, [2] = 28800, [3] = 86400 }
+local function OwnedSecondsLeft(a, readAt)
+    if a.sold then return nil end
+    if a.seconds and a.seconds > 0 then
+        local from = a.at or readAt
+        local left = a.seconds - (from and (time() - from) or 0)
+        return left > 0 and left or nil
+    end
+    return a.timeLeft and BAND_SECONDS[a.timeLeft] or nil
 end
 
 function T.BuildOwnedList(panel)
     local cols = {
-        { key = "name", title = L["Item"], width = "fill", make = NameCell, cellHeight = 24 },
-        { key = "price", title = L["Yours"], width = 66, justify = "RIGHT" },
-        { key = "low", title = L["Lowest"], width = 66, justify = "RIGHT" },
-        { key = "time", title = L["Left"], width = 62, justify = "RIGHT", size = 11 },
+        UI.TypeSortColumn({ key = "name", title = L["Item"], width = "fill", sort = "name", make = NameCell, cellHeight = 24 }),
+        { key = "price", title = L["Yours"], width = 66, justify = "RIGHT", sort = "price" },
+        { key = "low", title = L["Lowest"], width = 66, justify = "RIGHT", sort = "low" },
+        { key = "time", title = L["Left"], width = 62, justify = "RIGHT", size = 11, sort = "time" },
     }
-    ownHeader = UI.Header(panel, cols)
+    ownSort = UI.ItemSorter("sell.owned", function(a) return a.itemID end, {
+        keys = {
+            name = function(a) return FT.Name(a.itemID) end,
+            price = function(a) return a.unit end,
+            low = OwnedLow,
+            time = function(a) return OwnedSecondsLeft(a, select(2, FT.Owned.List())) end,
+        },
+        text = { name = true },
+        asc = { time = true },
+        tie = function(x, y)
+            local vx, vy = (x.unit or 0) * x.qty, (y.unit or 0) * y.qty
+            if vx ~= vy then return vx > vy end
+            return (x.auctionID or 0) < (y.auctionID or 0)
+        end,
+        own = L["undercut first, then the most valuable"],
+    })
+    ownHeader = ownSort:Header(panel, cols, function() T.RefreshList() end)
     ownHeader:SetPoint("TOPLEFT", 1, -70)
     ownHeader:SetPoint("TOPRIGHT", -1, -70)
     olist = UI.List(panel, {
@@ -732,8 +813,8 @@ function T.BuildOwnedList(panel)
             elseif a.low then
                 row.cells.low:SetText(FT.C("down", FT.Money(a.low, "short")))
             else
-                local p, _, _, _, gone = FT.Price(a.itemID)
-                row.cells.low:SetText(p and not gone and FT.C("up", FT.Money(p, "short")) or FT.C("dim", "—"))
+                local p = OwnedLow(a)
+                row.cells.low:SetText(p and FT.C("up", FT.Money(p, "short")) or FT.C("dim", "—"))
             end
             local _, readAt = FT.Owned.List()
             row.cells.time:SetText(TimeLeft(a, readAt))
@@ -791,7 +872,7 @@ end
 function T.RefreshOwned()
     local rows, value, under, readAt = OwnedRows()
     olist:SetEmptyText(state.search ~= "" and L["Nothing matches"] or L["No auctions of yours known. Post something, or open the auction house."])
-    olist:SetItems(rows, true)
+    olist:SetItems(ownSort:Shown(rows), true)
     local parts = {}
     if #rows > 0 then parts[#parts + 1] = string.format(L["%d up, worth %s"], #rows, FT.Money(value, "short")) end
     if under > 0 then parts[#parts + 1] = FT.C("down", string.format(L["%d undercut"], under)) end

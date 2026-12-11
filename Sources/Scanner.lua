@@ -747,7 +747,13 @@ end
 -- the game's auction house window on screen: its browse list is yours (not replaced by our searches by name)
 local function WindowOnScreen()
     local f = AuctionHouseFrame
-    return f ~= nil and f:IsVisible() and f:GetAlpha() > 0.05
+    if not (f and f:IsVisible() and f:GetAlpha() > 0.05) then return false end
+    -- shown but off the screen (hidden behind ForeverTrading, or by TradeSkillMaster showing its own): not there
+    local left, top = f:GetLeft(), f:GetTop()
+    if not (left and top) then return false end
+    local scale = f:GetEffectiveScale() / UIParent:GetEffectiveScale()
+    return left * scale < UIParent:GetWidth() and (left + f:GetWidth()) * scale > 0
+        and top * scale > 0 and (top - f:GetHeight()) * scale < UIParent:GetHeight()
 end
 
 -- gear not found under its key: its versions looked up by name, once (the cheapest one is searched next)

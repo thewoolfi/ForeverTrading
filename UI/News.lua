@@ -8,10 +8,34 @@ local L = FT.L
 local N = {}
 FT.News = N
 
+-- a line of thanks under an entry: those whose idea or report it was (where the name is from, in brackets)
+local function Thanks(names)
+    return "\n" .. FT.C("accent", string.format(L["Thanks: %s"], names))
+end
+
 -- per version: { title, text, where it is (a function, or nil) } - made when shown: the language is applied at
 -- start, after the files are read (a table made with them would keep the English)
 local function News()
-    return {
+    local list = {
+        ["v1.1.5"] = {
+            { L["Sorting"], L["Click a column's title to sort the list by it, again for the other way. In the Item column \"by type\" puts the auction house's categories under headings. Kept between sessions."]
+                .. Thanks("kernelplv (git)"),
+                function() FT.Show("sell"); FT.Tabs.sell.SetView("bags") end },
+            { L["Calculator"], L["The button in the header (or /ft calc): sums like 12g 50s * 20 - 15%. Shift+click an item (Alt+click in ForeverTrading): its price - the lowest lot, the median, the fair price or the vendor's. Under the result: what the cut leaves."],
+                function() FT.Calc.Open() end },
+            { L["The auction house cut"], L["Set in Settings > Prices: 5% at your faction's auction house, 15% at Blackwater, or numbers of your own. Blackwater's sales were counted at 5%."]
+                .. Thanks("nabokov93 (git)"),
+                function() FT.Show("settings") end },
+            { L["Two prices, honest deals"], L["Item tooltips show your faction's auction house and Blackwater, each with its lowest lot and median. Deals between the houses count on the lower of the two, only where it sells, with the deposit there: no more 999g lots nobody buys."]
+                .. Thanks("nabokov93 (git)"),
+                function() FT.Show("signals"); FT.Tabs.signals.SetView("deals"); FT.Tabs.signals.SetDealKind("HOUSES") end },
+            { L["Several at once"], L["Selling: identical items that don't stack are one row with how many - post several at once, each its own auction."],
+                function() FT.Show("sell"); FT.Tabs.sell.SetView("bags") end },
+            { L["Price history in the exchange"], L["Settings > Exchange > Price history too: someone new gets the closing prices of the last 3 days with the exchange, and signals work at once. Off by default."],
+                function() FT.Show("settings") end },
+            { L["Fixes"], L["With TradeSkillMaster installed a click on an item opens it in ForeverTrading (TSM took it), and \"Open ForeverTrading instead of the auction house window\" hides TSM's window too. Mastercraft is off by default (Settings > Sources)."],
+                nil },
+        },
         ["v1.1.4"] = {
             { L["Faster"], L["Saving a scan is three to four times as fast and far lighter on the game's memory: prices are written into the saved file once, when you log out. After a scan only the items that changed are counted again, a little each frame. /ft perf shows what each part took and the memory it takes."],
                 function() FT.PerfReport() end },
@@ -61,6 +85,13 @@ local function News()
                 nil },
         },
     }
+    -- TradeSkillMaster as a price source: while its link is in (Sources/TSM.lua)
+    if FT.TSM then
+        table.insert(list["v1.1.5"], 4, { "TradeSkillMaster", L["Settings > Sources > TradeSkillMaster (off by default): the prices TSM's desktop app downloads go into the history at each login, and while an item's own history is short TSM's market value and the region's sales stand in."]
+            .. Thanks("Dragoy (git)"),
+            function() FT.Show("settings") end })
+    end
+    return list
 end
 
 -- a hotfix: what's new is that of the version it fixes, then its own lines (seen already with that version: not shown
@@ -75,6 +106,12 @@ local function ListFor(v)
 end
 
 local win
+local WIDTH = 560
+-- the rows' texts have a fixed width (the window's less its sides and the Show button): their height is known at
+-- once - measured with two anchors instead, a text not laid out yet measured wrong and spread over the next row
+-- once the window was moved
+local TEXT_W = WIDTH - 40 - 96
+local Layout
 
 local function Build()
     win = CreateFrame("Frame", "ForeverTradingNews", UIParent, UI.EdgeTemplate())
@@ -93,7 +130,10 @@ local function Build()
     table.insert(UISpecialFrames, "ForeverTradingNews")
     win:RegisterForDrag("LeftButton")
     win:SetScript("OnDragStart", function(self) self:StartMoving() end)
-    win:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
+    win:SetScript("OnDragStop", function(self)
+        self:StopMovingOrSizing()
+        Layout()
+    end)
     -- seen: not again for this version
     win:SetScript("OnHide", function()
         if FT.db then FT.db.newsSeen = FT.VERSION_TEXT end
@@ -126,11 +166,14 @@ local function Row(i)
     r = CreateFrame("Frame", nil, win)
     r.title = UI.Text(r, 13, "accent")
     r.title:SetPoint("TOPLEFT", 0, 0)
+    r.title:SetWidth(TEXT_W)
+    r.title:SetJustifyH("LEFT")
     r.text = UI.Text(r, 11, "muted")
     r.text:SetPoint("TOPLEFT", r.title, "BOTTOMLEFT", 0, -3)
-    r.text:SetPoint("RIGHT", r, "RIGHT", -96, 0)
+    r.text:SetWidth(TEXT_W)
     if r.text.SetWordWrap then r.text:SetWordWrap(true) end
     r.text:SetJustifyH("LEFT")
+    r.text:SetJustifyV("TOP")
     r.go = UI.Button(r, L["Show"], 10, 22, "default", function()
         if r.goFn then
             win:Hide()
@@ -155,28 +198,40 @@ function N.Show()
         return
     end
     if not win then Build() end
-    local width = 560
-    win:SetWidth(width)
+    win:SetWidth(WIDTH)
     win.title:SetText(string.format(L["What's new in ForeverTrading %s"], FT.VERSION_TEXT))
-    local y = -64
     for i, item in ipairs(list) do
         local r = Row(i)
-        r:ClearAllPoints()
-        r:SetPoint("TOPLEFT", 20, y)
-        r:SetPoint("RIGHT", win, "RIGHT", -20, 0)
         r.title:SetText(item[1])
         r.text:SetText(item[2])
         r.goFn = item[3]
         r.go:SetShown(item[3] ~= nil)
-        local h = 18 + math.max(14, math.ceil(r.text:GetStringHeight()))
-        r:SetHeight(h)
         r:Show()
-        y = y - h - 12
     end
     for i = #list + 1, #win.rows do win.rows[i]:Hide() end
-    win:SetHeight(-y + 56)
+    win.count = #list
+    Layout()
     win:Show()
     win:Raise()
+    -- once more when the game has laid the window out (a font loaded the first time measures anew)
+    C_Timer.After(0, Layout)
+    C_Timer.After(0.3, Layout)
+end
+
+-- the rows one under another, each as tall as its text; the window as tall as all of them
+Layout = function()
+    if not win then return end
+    local y = -64
+    for i = 1, win.count or 0 do
+        local r = win.rows[i]
+        local h = math.ceil(r.title:GetStringHeight()) + 3 + math.max(14, math.ceil(r.text:GetStringHeight()))
+        r:ClearAllPoints()
+        r:SetPoint("TOPLEFT", 20, y)
+        r:SetPoint("RIGHT", win, "RIGHT", -20, 0)
+        r:SetHeight(h)
+        y = y - h - 12
+    end
+    win:SetHeight(-y + 56)
 end
 
 -- The main window opened: once a session, what's new for a version not seen yet - or, on a first install,

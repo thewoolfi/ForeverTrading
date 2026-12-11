@@ -5,8 +5,9 @@
 --    of new sellers, the cheap lots only a small part of all that is listed) - buy the cheap lots and list
 --    them again at the fair price, or just under the next lot up, the auction house's cut counted (FT.Cut);
 --  * between the auction houses: cheaper at one (your faction's or Blackwater, open to both factions) than the other
---    sells it for - buy, carry it over, list it there a copper under its lowest (or at its usual price when that
---    is lower now), its own cut counted; no more than sells there in two days (or half of what is listed there).
+--    sells it for - buy, carry it over, list it there at the lower of its two prices there: a copper under its
+--    lowest lot, and its median (what it sold for there; with no sale seen, of its steady day lows) - its own cut
+--    and deposit counted; no more than sells there in two days (or half of what is listed there).
 -- With a fresh order book a deal counts every cheap lot (your own left out); without one only the cheapest
 -- lot is sure - "Check order books" at the auction house searches those items.
 -- Looked for a little each frame among every item with a price, again when prices change and the page is on.
@@ -21,6 +22,7 @@ local FULL_EVERY = 600  -- every item again at least this often (prices age); ot
 local BOOK_SLACK = 600 -- an order book this much older than the price is still the price's
 local THERE_AGE = 3 * 86400 -- between the houses: the price where it is sold, not older than this
 local THERE_DAYS = 2        -- buy no more than sells there in this many days
+local UNPROVEN_SPREAD = 3   -- no sale seen there: its price at most this many times the buying price
 
 local deals = {}
 local builtAt
@@ -143,16 +145,18 @@ local function ToResell(id, p, t, mine, below)
     end
     d.perUnit = d.target * (1 - FT.Cut()) - p
     if d.profit <= 0 then return nil end
+    -- listed again it pays a deposit, lost if it doesn't sell: a profit that one lost deposit would eat isn't one
+    d.deposit = FT.DepositEstimate(FT.house, id, 1)
+    if d.deposit and d.perUnit <= d.deposit then return nil end
     return d
 end
 
--- the middle one
-local function Median(list)
-    if #list == 0 then return nil end
-    local s = {}
-    for i, v in ipairs(list) do s[i] = v end
-    table.sort(s)
-    return s[math.ceil(#s / 2)]
+-- the closes of the last days all one price: most likely one lot sitting there unsold, not a market
+local function Stuck(closes)
+    for i = 2, #closes do
+        if closes[i] ~= closes[1] then return false end
+    end
+    return true
 end
 
 -- buy at one auction house, carry it to the other, sell it there
@@ -172,28 +176,39 @@ local function Between(id, mine)
     end
     if not (tb and ts) or time() - ts > THERE_AGE then return nil end
     local cut = FT.Cut(sellH)
-    if (ps - 1) * (1 - cut) <= pb then return nil end
-    -- a copper under the lowest there, or its usual price when that is lower now (a spike doesn't last)
-    local closes = FT.Hist.ClosesIn(sellH, id, 7)
-    local usual = #closes >= 3 and Median(closes) or nil
-    local sell = ps - 1
-    if usual and usual < sell then sell = usual end
-    local net = sell * (1 - cut)
-    if net <= pb then return nil end
+    local minLot = ps - 1
+    if minLot * (1 - cut) <= pb then return nil end
     local rate = FT.Sales.RateIn(sellH, id)
     -- watched there half a day and more, and nothing was bought: it wouldn't sell
     if rate and rate.hours >= 12 and rate.sold == 0 then return nil end
+    -- Two prices there: a copper under the lowest lot, and the median - what it sold for there (FT.Sales.Prices).
+    -- The lowest lot may be one put up "for luck" (999g99s) that nobody buys: the deal counts on the lower of the
+    -- two. With no sale seen the median is of its day closes - only when they are steady (3+ days, not one lot
+    -- sitting there) and the price not far above the one it is bought at
+    local there = FT.Sales.Prices(sellH, id)
+    if not there.median then return nil end
+    local sold = there.how == "sales"
+    local sell = math.min(minLot, there.median)
+    if not sold and (Stuck(there.closes) or sell > pb * UNPROVEN_SPREAD) then return nil end
+    local net = sell * (1 - cut)
+    if net <= pb then return nil end
+    local closes = FT.Hist.ClosesIn(sellH, id, 7)
+    -- listed there it pays that house's deposit (Blackwater's: five times your faction's), lost if it doesn't
+    -- sell: a profit that one lost deposit would eat isn't one
+    local deposit = FT.DepositEstimate(sellH, id, 1)
+    if deposit and net - pb <= deposit then return nil end
     local cap = rate and math.max(1, math.floor(rate.perDay * THERE_DAYS + 0.5))
         or math.max(1, math.floor((qs or 2) / 2))
     local d = { id = id, kind = "HOUSES", buyHouse = buyH, sellHouse = sellH, unit = pb, target = sell, t = tb,
-        sellT = ts, usual = usual, there = qs, sales = rate, cut = cut, thin = #closes < 3, cap = cap }
+        sellT = ts, minLot = minLot, median = there.median, medianHow = there.how, medianN = there.n, there = qs,
+        sales = rate, cut = cut, thin = #closes < 3, unproven = not sold, cap = cap, deposit = deposit }
     local mineHere = (buyH == here) and mine or nil
     local book = FT.Hist.BookIn(buyH, id)
     if book and book.levels and #book.levels > 0 and book.source ~= "mastercraft" and (book.t or 0) >= tb - BOOK_SLACK then
-        -- the lots that bring more there than they cost, up to what sells there
+        -- the lots that bring more there than they cost (and the deposit they risk), up to what sells there
         local qty, cost, cheap = 0, 0, 0
         for _, lv in ipairs(book.levels) do
-            if lv[1] >= net then break end
+            if lv[1] >= net - (deposit or 0) then break end
             local q = lv[2] - (mineHere and mineHere[lv[1]] or 0)
             if q > 0 then
                 cheap = cheap + q
@@ -493,9 +508,9 @@ function C.Rows(have)
     for id, e in pairs(Store()) do
         if not (have and have[id]) and e.unit and e.target then
             local qty = e.qty or 1
-            local net = e.target * (1 - (e.cut or FT.Cut(e.sell)))
+            local net = e.target * (1 - FT.Cut(e.sell))
             out[#out + 1] = { id = id, kind = "HOUSES", carried = true, buyHouse = e.buy, sellHouse = e.sell,
-                unit = e.unit, target = e.target, qty = qty, cut = e.cut, perUnit = net - e.unit,
+                unit = e.unit, target = e.target, qty = qty, cut = FT.Cut(e.sell), perUnit = net - e.unit,
                 profit = (net - e.unit) * qty, cost = e.unit * qty, t = e.at, sellT = e.at }
         end
     end

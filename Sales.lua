@@ -254,6 +254,58 @@ function Sa.RateIn(house, itemID, days)
     return RateOf(Parse(str), days)
 end
 
+-- its days of sales there (the other house's: as they were saved)
+local function DaysIn(house, itemID)
+    if house == FT.house then return Days(itemID) end
+    local r = FT.db.realms[FT.HouseKey(house)]
+    return Parse(r and r.sales and r.sales[itemID])
+end
+
+-- What it sold for there: the median price of the sales seen in the last `days` (14: all that is kept) - each day's
+-- sales at their average price, weighted by how many - and how many sales that is; nil when none was seen
+function Sa.MedianIn(house, itemID, days)
+    if not (itemID and FT.db) then return nil end
+    local from = FT.Day() - (days or KEEP_DAYS) + 1
+    local list, total = {}, 0
+    for day, x in pairs(DaysIn(house, itemID)) do
+        if day >= from and x.sold > 0 and x.value > 0 then
+            list[#list + 1] = { p = x.value / x.sold, n = x.sold }
+            total = total + x.sold
+        end
+    end
+    if total == 0 then return nil end
+    table.sort(list, function(a, b) return a.p < b.p end)
+    local acc = 0
+    for _, e in ipairs(list) do
+        acc = acc + e.n
+        if acc >= total / 2 then return math.floor(e.p + 0.5), total end
+    end
+    return math.floor(list[#list].p + 0.5), total
+end
+
+-- An item's two prices at an auction house: the lowest lot (as last seen there: its price, when, how many) and the
+-- median - what it sold for there (MedianIn), or with no sale seen the median of its day closes (the lowest of each
+-- day, 7 days; 3 at least). { low, t, q, median, how = "sales" | "days", n (sales or days counted) }
+local CLOSE_DAYS = 7
+function Sa.Prices(house, itemID)
+    local out = {}
+    out.low, out.t, out.q = FT.Hist.PriceIn(house, itemID)
+    local med, n = Sa.MedianIn(house, itemID)
+    if med then
+        out.median, out.how, out.n = med, "sales", n
+    else
+        local closes = FT.Hist.ClosesIn(house, itemID, CLOSE_DAYS)
+        if #closes >= 3 then
+            local s = {}
+            for i, v in ipairs(closes) do s[i] = v end
+            table.sort(s)
+            out.median, out.how, out.n = s[math.ceil(#s / 2)], "days", #s
+            out.closes = closes
+        end
+    end
+    return out
+end
+
 -- "~12 a day" (with a decimal under 10), for the pages
 function Sa.PerDayText(rate)
     if not rate then return nil end

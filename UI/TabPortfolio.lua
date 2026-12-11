@@ -6,8 +6,9 @@ local L = FT.L
 local T = {}
 FT.Tabs.portfolio = T
 
-local state = { sort = "value", desc = true, days = 30, view = "portfolio", period = 7 }
+local state = { days = 30, view = "portfolio", period = 7 }
 local cards, chart, list, rangeSeg
+local listSort -- the list's order by its columns (UI.Sorter), made with the page
 local portfolioParts = {} -- what the Portfolio view shows (hidden in the Journal view)
 local journal             -- the Journal view
 
@@ -22,12 +23,17 @@ local function NameCell(row)
     return f
 end
 
+-- a sell signal as a number to sort by: worth selling first, the strongest first
+local SIGNAL_RANK = { SELL = 4, HOLD = 3, FAIR = 2, NODATA = 1 }
+
 local SORT_GET = {
+    name = function(x) return FT.Name(x.id) end,
     value = function(x) return x.value end,
     qty = function(x) return x.qty end,
     price = function(x) return x.price end,
     ch7 = function(x) return x.ch7 end,
     share = function(x) return x.value end,
+    signal = function(x) return (SIGNAL_RANK[x.signal] or 0) * 10 + (x.strength or 0) end,
 }
 
 function T.Build(p)
@@ -63,22 +69,27 @@ function T.Build(p)
 
     local panel = UI.Panel(p, "bg1", "line")
     local cols = {
-        { key = "name", title = L["Item"], width = "fill", make = NameCell, cellHeight = 26 },
+        UI.TypeSortColumn({ key = "name", title = L["Item"], width = "fill", sort = "name", make = NameCell, cellHeight = 26 }),
         { key = "qty", title = L["Qty"], width = 64, justify = "RIGHT", sort = "qty" },
         { key = "price", title = L["Price"], width = 86, justify = "RIGHT", sort = "price" },
         { key = "value", title = L["Value"], width = 96, justify = "RIGHT", sort = "value" },
         { key = "ch7", title = L["7d"], width = 60, justify = "RIGHT", sort = "ch7" },
         { key = "share", title = L["Share"], width = 56, justify = "RIGHT", sort = "share" },
-        { key = "signal", title = L["Signal"], width = 84, justify = "CENTER", make = function(row) return UI.Badge(row, 82, 18) end, cellHeight = 18 },
+        { key = "signal", title = L["Signal"], width = 84, justify = "CENTER", sort = "signal",
+            make = function(row) return UI.Badge(row, 82, 18) end, cellHeight = 18 },
     }
-    T.header = UI.Header(panel, cols, function(key)
-        if state.sort == key then state.desc = not state.desc else state.sort, state.desc = key, true end
-        T.header:SetSort(state.sort, state.desc)
-        T.RefreshList()
-    end)
+    listSort = UI.ItemSorter("portfolio", function(x) return x.id end, {
+        keys = SORT_GET,
+        text = { name = true },
+        tie = function(a, b)
+            if (a.value or 0) ~= (b.value or 0) then return (a.value or 0) > (b.value or 0) end
+            return a.id < b.id
+        end,
+        default = "value", desc = true,
+    })
+    T.header = listSort:Header(panel, cols, function() T.RefreshList() end)
     T.header:SetPoint("TOPLEFT", 1, -1)
     T.header:SetPoint("TOPRIGHT", -1, -1)
-    T.header:SetSort(state.sort, state.desc)
     list = UI.List(panel, {
         rowHeight = 28, cols = cols,
         update = function(row, x)
@@ -150,6 +161,7 @@ end
 local JSORT = {
     result = function(x) return x.result end, sold = function(x) return x.income end,
     bought = function(x) return x.spent end, expired = function(x) return x.expired + x.cancelled end,
+    name = function(x) return x.id and FT.Name(x.id) or nil end,
 }
 
 function T.BuildJournal(p)
@@ -158,7 +170,6 @@ function T.BuildJournal(p)
     f:SetPoint("BOTTOMRIGHT", 0, 0)
     f:Hide()
     journal = f
-    f.sort, f.desc = "result", true
     f.cards = {}
     for i, t in ipairs({ L["Sold"], L["Bought"], L["Deposits lost"], L["Result"] }) do
         f.cards[i] = UI.Stat(f, t)
@@ -175,21 +186,22 @@ function T.BuildJournal(p)
     local panel = UI.Panel(f, "bg1", "line")
     f.panel = panel
     local cols = {
-        { key = "name", title = L["Item"], width = "fill", make = NameCell, cellHeight = 26 },
+        UI.TypeSortColumn({ key = "name", title = L["Item"], width = "fill", sort = "name", make = NameCell, cellHeight = 26 }),
         { key = "bought", title = L["Bought"], width = 130, justify = "RIGHT", sort = "bought" },
         { key = "sold", title = L["Sold"], width = 130, justify = "RIGHT", sort = "sold" },
         { key = "avg", title = L["Bought / sold at"], width = 150, justify = "RIGHT" },
         { key = "result", title = L["Result"], width = 96, justify = "RIGHT", sort = "result" },
         { key = "expired", title = L["Back unsold"], width = 92, justify = "RIGHT", sort = "expired" },
     }
-    f.header = UI.Header(panel, cols, function(key)
-        if f.sort == key then f.desc = not f.desc else f.sort, f.desc = key, true end
-        f.header:SetSort(f.sort, f.desc)
-        T.RefreshJournal()
-    end)
+    f.sorter = UI.ItemSorter("journal", function(x) return x.id end, {
+        keys = JSORT,
+        text = { name = true },
+        tie = function(a, b) return (a.id or 0) < (b.id or 0) end,
+        default = "result", desc = true,
+    })
+    f.header = f.sorter:Header(panel, cols, function() T.RefreshJournal() end)
     f.header:SetPoint("TOPLEFT", 1, -1)
     f.header:SetPoint("TOPRIGHT", -1, -1)
-    f.header:SetSort(f.sort, f.desc)
     local function QtyMoney(q, v)
         if q <= 0 and v <= 0 then return FT.C("dim", "—") end
         return FT.Num(q) .. FT.C("dim", " " .. L["pcs"] .. "  ") .. FT.Money(v, "short")
@@ -260,19 +272,10 @@ function T.RefreshJournal()
     local r = tot.result
     f.cards[4]:Set(FT.C(r >= 0 and "up" or "down", (r >= 0 and "+" or "-") .. FT.Money(math.abs(r), "short")),
         string.format(L["back unsold: %s expired, %s taken off"], FT.Num(tot.expired), FT.Num(tot.cancelled)))
-    local get = JSORT[f.sort] or JSORT.result
-    local missing = f.desc and -math.huge or math.huge
-    table.sort(rows, function(a, b)
-        local va, vb = get(a) or missing, get(b) or missing
-        if va ~= vb then
-            if f.desc then return va > vb end
-            return va < vb
-        end
-        return (a.id or 0) < (b.id or 0)
-    end)
+    f.sorter:Sort(rows)
     f.list:SetEmptyText(FT.Journal.Empty() and L["The journal fills from the auction house's letters: open your mailbox. What you post here writes its deposit."]
         or L["Nothing in this period."])
-    f.list:SetItems(rows, true)
+    f.list:SetItems(f.sorter:Shown(rows), true)
 end
 
 function T.SetView(view)
@@ -305,17 +308,8 @@ end
 
 function T.RefreshList()
     local rows = T.rows or {}
-    local get = SORT_GET[state.sort] or SORT_GET.value
-    local missing = state.desc and -math.huge or math.huge
-    table.sort(rows, function(a, b)
-        local va, vb = get(a) or missing, get(b) or missing
-        if va ~= vb then
-            if state.desc then return va > vb end
-            return va < vb
-        end
-        return a.id < b.id
-    end)
-    list:SetItems(rows, true)
+    listSort:Sort(rows)
+    list:SetItems(listSort:Shown(rows), true)
 end
 
 function T.Refresh()

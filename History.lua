@@ -500,6 +500,66 @@ function H.EachItem(fn)
     end
 end
 
+-- its day candles of the days before today (of the house on), the last `n` finished ones and an open day left from
+-- before (an item not seen since): { day, o, h, l, c, q, n }, oldest first
+function H.PastDays(itemID, n)
+    local out = RecentDays(itemID, n)
+    local tr = Today(itemID)
+    if tr and tr.d < FT.Day() then
+        out[#out + 1] = { day = tr.d, o = tr.o, h = tr.h, l = tr.l, c = tr.c, q = tr.q, n = tr.n }
+    end
+    return out
+end
+
+-- Day candles from someone else (the exchange) into its history (of the house on): only the days it has nothing of
+-- (its own stay), finished ones (before today), within the days kept. `recs`: { day, o, h, l, c, q, n }.
+-- What came newer than its open day closes that day (it is finished then). The records taken in.
+function H.MergeDays(itemID, recs)
+    local today = FT.Day()
+    local keepFrom = today - (FT.S.keepDaily or 90)
+    local r = FT.R()
+    local all = Days(itemID)
+    local have = {}
+    for _, x in ipairs(all) do have[x.day] = true end
+    local tr = Today(itemID)
+    if tr then have[tr.d] = true end
+    local add, newest = {}, nil
+    for _, x in ipairs(recs) do
+        if x.day < today and x.day >= keepFrom and not have[x.day] and x.c and x.c > 0 then
+            have[x.day] = true
+            add[#add + 1] = x
+            if not newest or x.day > newest then newest = x.day end
+        end
+    end
+    if #add == 0 then return add end
+    -- its open day is older than what came: that day is finished, it joins the others
+    if tr and tr.d < newest then
+        all[#all + 1] = { day = tr.d, o = tr.o, h = tr.h, l = tr.l, c = tr.c, q = tr.q, n = tr.n }
+        todayCache[itemID], dirtyToday[itemID], r.today[itemID] = nil, nil, nil
+    end
+    for _, x in ipairs(add) do
+        all[#all + 1] = { day = x.day, o = x.o or x.c, h = x.h or x.c, l = x.l or x.c, c = x.c, q = x.q, n = x.n }
+    end
+    table.sort(all, function(a, b) return a.day < b.day end)
+    local parts = {}
+    for _, x in ipairs(all) do
+        parts[#parts + 1] = DayRecord({ d = x.day, o = x.o, h = x.h, l = x.l, c = x.c, q = x.q, n = x.n }) .. ";"
+    end
+    r.days[itemID] = table.concat(parts)
+    daysCache[itemID], daysPending[itemID] = all, nil
+    H.MarkChanged(nil, itemID)
+    return add
+end
+
+-- the days (of the house on) with a whole-market scan logged - ours, Auctionator's or received: day -> true
+function H.ScanDays()
+    local out = {}
+    for _, s in ipairs(FT.R().scans or {}) do
+        if s.t then out[FT.Day(s.t)] = true end
+    end
+    return out
+end
+
 -- the last `n` day candles of an item (cheap: reads only the end of its history) and today's
 function H.Recent(itemID, n)
     local out = RecentDays(itemID, n)

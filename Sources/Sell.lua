@@ -1,7 +1,8 @@
 -- ForeverTrading: posting auctions from your bags, at the auction house. The Selling page works out the price,
 -- the deposit and the cut; here the posting itself: one question with everything (and the warnings), then the
--- post - stackable goods by quantity (all your stacks together), anything else one item at a time. When the
--- server warns about the price it asks once more. Nothing is posted without your click; the item must still be
+-- post - stackable goods by quantity (all your stacks together); copies of an item that doesn't stack several at
+-- once, each its own auction (the server makes them one by one: AUCTION_MULTISELL_*); anything else one item at a
+-- time. When the server warns about the price it asks once more. Nothing is posted without your click; the item must still be
 -- the same one in the same place when you click; one posting (or purchase) at a time; a posting made in the
 -- game's own window meanwhile makes ours step aside.
 local ADDON, FT = ...
@@ -18,7 +19,8 @@ for _, name in ipairs({ "PostCommodity", "PostItem", "ConfirmPostCommodity", "Co
     Game[name] = AH and AH[name]
 end
 local WAIT = 15
-local pending   -- { kind, itemID, loc, guid, qty, unit, duration, deposit, link, warnings, severe, posted, asking }
+local pending   -- { kind, itemID, loc, guid, qty, unit, duration, deposit, link, warnings, severe, multi, posted, asking,
+                --   created (auctions made so far, several at once) }
 local ourCallAt -- GetTime() of our own call (to tell it from others')
 
 -- why the auction house said no, in its own words when it gave them (for the chat line)
@@ -72,6 +74,13 @@ function Sell.Kind(loc)
     return nil
 end
 
+-- how many of an item the auction house would take in one posting (its copies alike in your bags); nil: not told
+function Sell.AvailableCount(loc)
+    if not (AH and AH.GetAvailablePostCount and loc) then return nil end
+    local ok, n = pcall(AH.GetAvailablePostCount, loc)
+    return ok and type(n) == "number" and n or nil
+end
+
 function Sell.Valid(loc)
     if not (AH and AH.IsSellItemValid and loc) then return false end
     local ok, valid = pcall(AH.IsSellItemValid, loc, false)
@@ -108,7 +117,8 @@ function Sell.Text(p)
     local cut = math.floor(total * FT.Cut())
     local what = p.link or FT.ItemText(p.itemID, 40)
     local lines = {
-        string.format(L["Post %s x %s at %s each?"], FT.Num(p.qty), what, FT.Money(p.unit)),
+        p.multi and string.format(L["Post %s auctions of %s at %s each?"], FT.Num(p.qty), what, FT.Money(p.unit))
+            or string.format(L["Post %s x %s at %s each?"], FT.Num(p.qty), what, FT.Money(p.unit)),
         string.format(L["For all: %s. For %d hours."], FT.Money(total), Sell.Hours(p.duration)),
         string.format(L["Deposit %s (back when it sells), the auction house's cut: %s."], p.deposit and FT.Money(p.deposit) or "—",
             FT.Money(cut)),
@@ -132,6 +142,10 @@ local function Still(p)
         local n = ItemCount(p.itemID, false)
         if n and n < p.qty then return false end
     end
+    if p.multi then
+        local n = Sell.AvailableCount(loc) or (ItemCount and ItemCount(p.itemID, false))
+        if n and n < p.qty then return false end
+    end
     return true
 end
 
@@ -142,26 +156,35 @@ local function Done(refresh)
     if refresh and p and FT.ahOpen then FT.Scanner.LiveNow(p.itemID) end
 end
 
--- the server has WAIT seconds to answer the posting, or it is dropped (not while a question waits for you)
+-- the server has WAIT seconds to answer the posting, or it is dropped (not while a question waits for you); several
+-- at once: WAIT more after each auction made. Some of them made when it is dropped: those are said
+local Posted
 local function Arm(p)
     p.deadline = GetTime() + WAIT
-    C_Timer.After(WAIT + 0.1, function()
-        if pending ~= p or p.asking or GetTime() < p.deadline then return end
+    local function Check()
+        if pending ~= p or p.asking then return end
+        if GetTime() < p.deadline then
+            C_Timer.After(p.deadline - GetTime() + 0.1, Check)
+            return
+        end
+        if p.multi and (p.created or 0) > 0 then return Posted(p, nil, p.created) end
         if p.posted then FT.Print(L["No answer from the server about the posting: look in the auction house window."]) end
         Done(true)
-    end)
+    end
+    C_Timer.After(WAIT + 0.1, Check)
 end
 
 -- true when the auction house wants the posting confirmed (a second word) before it is made
 local function Call(p, confirm)
     ourCallAt = GetTime()
-    -- one item per auction is posted at its own price (only commodities go by quantity)
+    -- commodities by quantity; an item at its own price per auction - several copies at once each their own
     if p.kind == "commodity" then
         if confirm then return Game.ConfirmPostCommodity(p.loc, p.duration, p.qty, p.unit) end
         return Game.PostCommodity(p.loc, p.duration, p.qty, p.unit)
     end
-    if confirm then return Game.ConfirmPostItem(p.loc, p.duration, 1, nil, p.unit) end
-    return Game.PostItem(p.loc, p.duration, 1, nil, p.unit)
+    local n = p.multi and p.qty or 1
+    if confirm then return Game.ConfirmPostItem(p.loc, p.duration, n, nil, p.unit) end
+    return Game.PostItem(p.loc, p.duration, n, nil, p.unit)
 end
 
 local function Ask(p, text, okLabel, warn)
@@ -218,7 +241,8 @@ function Sell.Post(p)
         return false
     end
     if not (p.loc and p.kind and p.qty and p.qty > 0 and p.unit and p.unit > 0) then return false end
-    if p.kind ~= "commodity" then p.qty = 1 end
+    if p.kind ~= "commodity" and not p.multi then p.qty = 1 end
+    p.multi = p.kind ~= "commodity" and p.qty > 1 or nil
     p.unit = Sell.Price(p.unit)
     if p.deposit and GetMoney() < p.deposit then
         FT.Print(string.format(L["Not enough gold for the deposit: %s needed."], FT.Money(p.deposit)))
@@ -245,31 +269,81 @@ FT.On("AUCTION_HOUSE_POST_WARNING", function()
         L["Post anyway"], true)
 end)
 
--- posted: said in chat, and in My auctions at once (the server's list follows)
-local function Posted(p, auctionID)
-    FT.Print(string.format(L["Posted: %s x %s at %s each."], FT.Num(p.qty), p.link or FT.ItemText(p.itemID, 40), FT.Money(p.unit)))
-    if FT.Owned then
-        FT.Owned.Add({ auctionID = auctionID, itemID = p.itemID, link = p.link, qty = p.qty, unit = p.unit,
-            seconds = Sell.Hours(p.duration) * 3600 })
+-- posted: said in chat, and in My auctions at once (the server's list follows). n: the auctions made of several at
+-- once (all of them unless the server stopped)
+Posted = function(p, auctionID, n)
+    local what = p.link or FT.ItemText(p.itemID, 40)
+    local made = p.multi and math.min(n or p.qty, p.qty) or p.qty
+    if p.multi and made < p.qty then
+        FT.Print(string.format(L["Posted %s of %s auctions of %s at %s each: the rest didn't go through (check the auction house window)."],
+            FT.Num(made), FT.Num(p.qty), what, FT.Money(p.unit)))
+    elseif p.multi then
+        FT.Print(string.format(L["Posted: %s auctions of %s at %s each."], FT.Num(made), what, FT.Money(p.unit)))
+    else
+        FT.Print(string.format(L["Posted: %s x %s at %s each."], FT.Num(p.qty), what, FT.Money(p.unit)))
+    end
+    if FT.Owned and made > 0 then
+        for _ = 1, p.multi and made or 1 do
+            FT.Owned.Add({ auctionID = not p.multi and auctionID or nil, itemID = p.itemID, link = p.link,
+                qty = p.multi and 1 or p.qty, unit = p.unit, seconds = Sell.Hours(p.duration) * 3600 })
+        end
         -- taken off to post again: posted again
         FT.Owned.Reposted(p.itemID)
     end
-    -- the deposit, for the deals journal
-    if FT.Journal then FT.Journal.Posted(p.itemID, p.qty, p.deposit) end
+    -- the deposit, for the deals journal (of the auctions made)
+    if FT.Journal and made > 0 then
+        local deposit = p.deposit and p.multi and math.floor(p.deposit * made / p.qty + 0.5) or p.deposit
+        FT.Journal.Posted(p.itemID, made, deposit)
+    end
     Done(true)
+end
+
+-- several at once: one more auction made (by whichever word the server sends) - all of them: posted
+local function Made(p, count)
+    p.created = math.max(p.created or 0, count)
+    p.deadline = GetTime() + WAIT
+    if p.created >= p.qty then Posted(p, nil, p.created) end
 end
 
 FT.On("AUCTION_HOUSE_AUCTION_CREATED", function(auctionID)
     FT.Debug("sell: event AUCTION_CREATED")
     local p = pending
     if not (p and p.posted) then return end
+    if p.multi then
+        p.byEvent = (p.byEvent or 0) + 1
+        return Made(p, p.byEvent)
+    end
     Posted(p, auctionID)
+end)
+
+-- several at once: the server makes them one by one and tells how far it is
+FT.On("AUCTION_MULTISELL_START", function(total)
+    FT.Debug("sell: event MULTISELL_START", tostring(total))
+    local p = pending
+    if p and p.posted and p.multi then p.deadline = GetTime() + WAIT end
+end)
+FT.On("AUCTION_MULTISELL_UPDATE", function(createdCount, totalToCreate)
+    FT.Debug("sell: event MULTISELL_UPDATE", tostring(createdCount), tostring(totalToCreate))
+    local p = pending
+    if not (p and p.posted and p.multi and type(createdCount) == "number") then return end
+    if type(totalToCreate) == "number" and totalToCreate > 0 and totalToCreate < p.qty then p.qty = totalToCreate end
+    Made(p, createdCount)
+end)
+FT.On("AUCTION_MULTISELL_FAILURE", function()
+    FT.Debug("sell: event MULTISELL_FAILURE")
+    local p = pending
+    if not (p and p.posted and p.multi) then return end
+    if (p.created or 0) > 0 then return Posted(p, nil, p.created) end
+    Done(true)
+    FT.Print(L["The posting didn't go through: check the auction house window."])
 end)
 
 FT.On("AUCTION_HOUSE_SHOW_ERROR", function(code)
     FT.Debug("ah: event SHOW_ERROR", tostring(code), ErrorName(code))
     local p = pending
     if not (p and p.posted) then return end
+    -- several at once, some made already: those are said (with the reason the rest stopped)
+    if p.multi and (p.created or 0) > 0 then return Posted(p, nil, p.created) end
     Done(true)
     -- the game's own red message usually comes in the same moment: said with it
     C_Timer.After(0.3, function()
@@ -287,7 +361,13 @@ FT.On("CHAT_MSG_SYSTEM", function(message)
     local p = pending
     if type(message) ~= "string" or not (p and p.posted) then return end
     FT.Debug("sell: system line", message)
-    if ERR_AUCTION_STARTED and message == ERR_AUCTION_STARTED then Posted(p, nil) end
+    if ERR_AUCTION_STARTED and message == ERR_AUCTION_STARTED then
+        if p.multi then
+            p.byChat = (p.byChat or 0) + 1
+            return Made(p, p.byChat)
+        end
+        Posted(p, nil)
+    end
 end)
 
 -- the game's red message right after our posting (its reason)

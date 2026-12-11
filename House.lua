@@ -24,9 +24,6 @@ local neutralSince -- at Blackwater now: since when
 local npcID        -- the auctioneer talked to (a correction is remembered for it)
 local mapID        -- and where (for the other auctioneers there)
 
--- the neutral house's letters are signed with its name (the faction's: with the faction's name)
-local NEUTRAL_SENDERS = { "Blackwater", "Черновод" }
-
 function Ho.IsNeutral()
     return FT.house == "neutral"
 end
@@ -44,15 +41,6 @@ function Ho.Faction(house)
     house = house or FT.house
     if house == "neutral" then return "Neutral" end
     return UnitFactionGroup("player") or "Neutral"
-end
-
--- the house of an auction house letter, by its sender (nil: not told)
-function Ho.OfSender(sender)
-    if type(sender) ~= "string" or sender == "" then return nil end
-    for _, word in ipairs(NEUTRAL_SENDERS) do
-        if sender:find(word, 1, true) then return "neutral" end
-    end
-    return "faction"
 end
 
 ---------------------------------------------------------------------------

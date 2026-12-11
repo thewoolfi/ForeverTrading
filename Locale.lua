@@ -817,7 +817,6 @@ ru["bought at %s for %s each: list at ~%s"] = "куплено (%s) по %s: ст
 ru["Carry it to %s and list it at %s each: its cut there is %s (the deposit comes back when it sells; unsold, it is lost)."] =
     "Отвезти (%s) и выставить по %s за шт.: комиссия там %s (залог вернётся при продаже, а если не продастся — сгорит)."
 ru["listed there: %s"] = "там выставлено: %s"
-ru["usual there: %s"] = "обычно там: %s"
 ru["price there: %s"] = "цена там: %s"
 ru["%s pcs are this cheap: no more than %s - more doesn't sell there in two days."] =
     "Так дёшево %s шт., но берите не больше %s: больше там за два дня не продастся."
@@ -1028,8 +1027,6 @@ ru["%d recipes in the queue"] = "рецептов в очереди: %d"
 
 -- the cut, as the auction house's letters say it is
 ru["Take the auction house cut off profits"] = "Вычитать комиссию аукциона из прибыли"
-ru["The cut is learned from the auction house's letters about your sales (it isn't the same everywhere); 5% until one is read."] =
-    "Комиссия берётся из писем аукциона о ваших продажах (она сейчас не везде одинакова); пока писем не было — 5%."
 ru["Deposit %s (back when it sells), the auction house's cut: %s."] = "Залог %s (вернётся при продаже), комиссия аукциона: %s."
 ru["What one craft brings in at the auction house after its cut (or at a vendor, when that pays more)."] =
     "Сколько приносит один крафт на аукционе после комиссии (или у торговца, если тот платит больше)."
@@ -1131,6 +1128,68 @@ ru["Market: %s items, %s with prices on 3+ days of the last two weeks, %s can be
 ru["(Auctionator is off: only the days ForeverTrading saw itself count)"] =
     "(Auctionator выключен: считаются только дни, которые ForeverTrading видел сам)"
 
+-- v1.1.5: the cut set in Settings (5% / 15%), /ft cut; deals between the houses only where it sells
+ru["No sale of it seen there yet: the price is its usual one there, not what it sold for."] =
+    "Продаж там ещё не замечено: цена — обычная для того аукциона, а не цена продажи."
+
+-- v1.1.5: sorting by a click on a column's title
+ru["Click: sort by it; again: the other way; a third time: the usual order (%s)."] =
+    "Щелчок: сортировать по этой колонке; ещё раз — в обратную сторону; третий раз — обычный порядок (%s)."
+ru["Click: sort by it; again: the other way."] = "Щелчок: сортировать по этой колонке; ещё раз — в обратную сторону."
+ru["to post again and brought first, then the most valuable"] = "сначала «выставить снова» и привезённое, затем самое ценное"
+ru["undercut first, then the most valuable"] = "сначала перебитые, затем самые ценные"
+ru["what is left to buy first, the costliest first"] = "сначала то, что осталось купить, от самого дорогого"
+
+-- v1.1.5: sorting by type (the Item column's second title)
+ru["by type"] = "по типу"
+ru["Sort: type"] = "Сорт.: тип"
+ru["By type: the auction house's categories in the order of the Market's filter, each under its own heading; inside one, by name."] =
+    "По типу: категории аукциона в том же порядке, что в фильтре «Рынка», каждая под своим заголовком; внутри — по названию."
+
+-- v1.1.5: the deposit in the deals (Blackwater's is five times your faction's)
+ru["Deposit there: ~%s each for %d h - back when it sells, lost if it doesn't (the profit covers one)."] =
+    "Залог там: ~%s за шт. на %d ч — вернётся при продаже, пропадёт, если не продастся (прибыль покрывает один такой залог)."
+ru["Deposit: ~%s each for %d h - lost if it doesn't sell (the profit covers one)."] =
+    "Залог: ~%s за шт. на %d ч — пропадёт, если не продастся (прибыль покрывает один такой залог)."
+ru["%s: deposit %s of the vendor price for %d h - as the game asked %s"] =
+    "%s: залог %s цены торговца на %d ч — как игра назвала %s"
+ru["%s: deposit %s of the vendor price for %d h - the default, nothing posted there yet"] =
+    "%s: залог %s цены торговца на %d ч — по умолчанию, там ещё ничего не выставлялось"
+
+-- v1.1.5: the cuts in Settings > Prices
+ru["Craft profits, the Sell page, your auctions and the deals count what the auction house keeps of a sale: its cut as set below."] =
+    "Прибыль крафта, страница «Продажа», ваши лоты и сделки учитывают, сколько аукцион удерживает с продажи: комиссию, заданную ниже."
+ru["Cut: your faction's auction house"] = "Комиссия: аукцион фракции"
+ru["What your faction's auction house keeps of a sale. 5% by default; set your own when the server takes another."] =
+    "Сколько аукцион вашей фракции удерживает с продажи. По умолчанию 5%; поставьте своё значение, если на сервере другая ставка."
+ru["Cut: Blackwater (neutral)"] = "Комиссия: Черноводье (нейтральный)"
+ru["What the neutral auction house (Blackwater: Booty Bay, Gadgetzan) keeps of a sale. 15% by default; set your own when the server takes another."] =
+    "Сколько нейтральный аукцион (Черноводье: Пиратская Бухта, Прибамбасск) удерживает с продажи. По умолчанию 15%; поставьте своё значение, если на сервере другая ставка."
+ru["%s: cut %s - set in Settings > Prices"] = "%s: комиссия %s — задана в «Настройки > Цены»"
+ru["%s: cut %s - the default"] = "%s: комиссия %s — по умолчанию"
+ru["the auction house cuts and deposits"] = "комиссии и залоги аукционов"
+ru["the cuts back to 5% and 15%"] = "вернуть комиссии 5% и 15%"
+
+-- v1.1.5: two prices at each auction house - the lowest lot and the median (deals between the houses, tooltips)
+ru["%s each at %s; at %s lowest %s, median %s: +%s each after its cut"] =
+    "%s за шт. у %s; у %s мин. лот %s, медиана %s: +%s за шт. после комиссии"
+ru["of %s sales in 14 days"] = "по %s продажам за 14 дней"
+ru["of the day lows of %s days - no sale seen"] = "по дневным минимумам за %s дн. — продаж не видно"
+ru["There: the lowest lot %s, the median %s (%s). The deal counts on the lower."] =
+    "Там: мин. лот %s, медиана %s (%s). Сделка считается по меньшей."
+ru["Each after its cut: at the lowest lot %s, at the median %s."] =
+    "За штуку после комиссии: по мин. лоту %s, по медиане %s."
+ru["lowest %s  ||  median %s"] = "мин. лот %s  ||  медиана %s"
+ru["%dd"] = "%d дн"
+
+-- v1.1.5: the exchange carries price history too
+ru["Price history too"] = "Также историю цен (3 дня)"
+ru["Ask the exchange for the closing prices and amounts listed of the last 3 days when you haven't seen the market on them (you have just installed ForeverTrading, say): buy and sell signals and resale deals work at once. Only the days you lack, some 1-2 minutes after the prices; your own prices stay. Whoever shares its scans gives them (ForeverTrading 1.1.5 or newer)."] =
+    "Запрашивать при обмене цены закрытия и количество выставленного за последние 3 дня, если вы не видели рынок в эти дни (например, только что установили ForeverTrading): сигналы «продавать/покупать» и сделки на перепродажу заработают сразу. Только недостающие дни, ещё 1–2 минуты после цен; ваши собственные цены не перезаписываются. Отдаёт тот, кто делится своими сканами (ForeverTrading 1.1.5 или новее)."
+ru["Receiving price history from %s (%d days)..."] = "Получаю историю цен от %s (%d дн.)..."
+ru["Received price history from %s: %s days, %s items."] = "Получена история цен от %s: %s дн., %s предметов."
+ru["Exchange stopped: the price history from %s that came is kept."] = "Обмен остановлен: полученная от %s история цен сохранена."
+
 -- TradeSkillMaster
 ru["Reading TSM's prices"] = "Чтение цен TSM"
 ru["At each login (and /reload) the latest prices TSM's desktop app downloaded for your realm go into ForeverTrading's history - a whole auction house at a time, without scanning (your own newer scans stand). While an item's own history is short, TSM's market value stands in for its average, and the region's sales for its liquidity. Your faction's auction house only."] =
@@ -1152,3 +1211,116 @@ ru["Region sold a day"] = "Продаётся в день (регион)"
 ru["Region sale rate"] = "Доля продаж (регион)"
 ru["TSM knows your faction's auction house only: here just the region's."] =
     "TSM знает только аукцион вашей фракции: здесь — лишь данные региона."
+
+-- v1.1.5: the calculator (UI/Calc.lua)
+ru["Calculator"] = "Калькулятор"
+ru["the calculator"] = "калькулятор"
+ru["e.g. 12g 50s * 20 - 15%"] = "например, 12з 50с * 20 - 15%"
+ru["lowest lot"] = "мин. лот"
+ru["median"] = "медиана"
+ru["fair"] = "справедл."
+ru["History (click: use it again)"] = "История (щелчок — использовать снова)"
+ru["Type a sum, or Shift+click an item for its price."] = "Введите сумму или Shift+клик по предмету — его цена."
+ru["after the auction house's cut (%s): "] = "после комиссии аукциона (%s): "
+ru["(a number added to money counts as gold)"] = "(число, прибавленное к деньгам, считается золотом)"
+ru["Something here isn't an item link."] = "Здесь что-то не похоже на ссылку на предмет."
+ru["A [ has no ] after it."] = "После [ не хватает ]."
+ru["That isn't a number."] = "Это не число."
+ru["What is \"%s\"?"] = "Что такое «%s»?"
+ru["Money times money means nothing: one of them should be a number."] = "Деньги на деньги не умножаются: одно из двух должно быть числом."
+ru["Division by zero."] = "Деление на ноль."
+ru["A number divided by money means nothing."] = "Число нельзя делить на деньги."
+ru["Something is missing at the end."] = "В конце чего-то не хватает."
+ru["No price known of %s."] = "Нет цены для %s."
+ru["A ( has no ) after it."] = "После ( не хватает )."
+ru["Something is in the wrong place."] = "Что-то стоит не на своём месте."
+ru["Money can't be a percent."] = "Деньги не могут быть процентом."
+ru["Couldn't count that."] = "Не получилось посчитать."
+
+-- v1.1.5: the calculator's help, one thing a line
+ru["Money sums for trading: 12g 50s * 20 - 15%"] = "Расчёты в деньгах: 12з 50с * 20 - 15%"
+ru["an item while typing in it: its price"] = "по предмету, пока курсор в строке, — его цена"
+ru["open it from chat"] = "открыть из чата"
+ru["12g 50s"] = "12з 50с"
+ru["as usual; a number added to money counts as gold: 100 - 3g = 97g"] =
+    "как обычно; число, прибавленное к деньгам, считается золотом: 100 - 3з = 97з"
+ru["x less 15%; x + 15%: x and 15% more"] = "x без 15%; x + 15% — x и ещё 15%"
+ru["15% of x"] = "15% от x"
+ru["30g / 24g"] = "30з / 24з"
+ru["how many times, and by how many percent: 1.25 (+25%)"] = "во сколько раз и на сколько процентов: 1.25 (+25%)"
+ru["Shift+click"] = "Shift+клик"
+ru["Alt+click"] = "Alt+клик"
+ru["an item in ForeverTrading: into the calculator (it opens by itself)"] = "по предмету в ForeverTrading — в калькулятор (откроется сам)"
+ru["An item, a history line"] = "Предмет, строка истории"
+ru["after a number it goes in with * (20 of it), after money with +, after a sign as it is"] =
+    "после числа встаёт через * (20 штук), после суммы — через +, после знака — как есть"
+ru["which price an item counts at"] = "какую цену брать для предмета"
+ru["Under the result"] = "Под результатом"
+ru["what is left after the auction house's cut"] = "сколько останется после комиссии аукциона"
+ru["Enter or ="] = "Enter или ="
+
+-- v1.1.5: the calculator - numbers as the addon writes them, words, mistakes said plainly
+ru["\"%s\": the English keyboard layout? Gold is з or g, silver с or s, copper м or c."] =
+    "«%s» — английская раскладка? Золото — з или g, серебро — с или s, медь — м или c."
+ru["Too big a number."] = "Слишком большое число."
+ru["No %s price of %s."] = "Нет цены «%s» для %s."
+ru["c (Latin) is copper here; silver is с or s."] = "c (латинская) — это медь; серебро — с (русская) или s."
+ru["Click: put it in the line."] = "Щелчок — вставить в строку."
+ru["money: g s c or words (12 gold 50 silver); Russian з с м too"] = "деньги: з с м или словами (12 зол 50 сер); можно и g s c"
+ru["1,204  1.5  5k"] = "1,204  1.5  5к"
+ru["thousands with a comma as the addon writes them (1,204 = 1204), a fraction with a point (1,5 too), k = a thousand"] =
+    "тысячи через запятую, как пишет аддон (1,204 = 1204), дробь через точку (можно и 1,5), к — тысяча"
+ru["keeps the result in the history; a digit typed after it starts a new number"] =
+    "сохранить результат в историю; цифра после этого начинает новое число"
+ru["the keyboard back to the game (the line stays); again: closes the window"] =
+    "вернуть клавиатуру игре (строка остаётся); ещё раз — закрыть окно"
+ru["A number goes before %s: 12%s."] = "Сначала число, потом %s: 12%s."
+ru["Two values with no sign between them: a sign or a unit (з, с, м) missing?"] =
+    "Два значения без знака между ними: не хватает знака или единицы (з, с, м)?"
+ru["No item called %s is known (its exact name, or Shift+click it)."] =
+    "Предмет «%s» не найден (точное название или Shift+клик по нему)."
+ru["an item (bags, chat, ForeverTrading's lists): its price; at the auction house put the cursor in the line first"] =
+    "по предмету (сумки, чат, списки ForeverTrading) — его цена; у аукциона сначала поставьте курсор в строку"
+
+-- v1.1.5: TradeSkillMaster's auction house window in place of the game's
+ru["TradeSkillMaster's auction house window is hidden behind ForeverTrading. Click: show it."] =
+    "Окно аукциона TradeSkillMaster спрятано за ForeverTrading. Щелчок — показать его."
+ru["Click: hide TradeSkillMaster's auction house window behind ForeverTrading (Settings: open ForeverTrading in its place)."] =
+    "Щелчок — спрятать окно аукциона TradeSkillMaster за ForeverTrading (в настройках: открывать ForeverTrading вместо него)."
+
+-- v1.1.5: copies of an item that doesn't stack posted several at once, each its own auction
+ru["several at once, each its own auction"] = "можно сразу несколько, каждая — отдельным лотом"
+ru["Post %s auctions of %s at %s each?"] = "Выставить %s шт., каждую отдельным лотом: %s по %s?"
+ru["Posted: %s auctions of %s at %s each."] = "Выставлено %s шт. отдельными лотами: %s по %s."
+ru["Posted %s of %s auctions of %s at %s each: the rest didn't go through (check the auction house window)."] =
+    "Выставлено %s из %s шт.: %s по %s — остальные не прошли (проверьте окно аукциона)."
+
+-- v1.1.5: What's new, and the tour's step on sorting
+ru["Sorting"] = "Сортировка"
+ru["Click a column's title to sort the list by it, again for the other way. In the Item column \"by type\" puts the auction house's categories under headings. Kept between sessions."] =
+    "Щелчок по заголовку колонки сортирует список, ещё один — в обратную сторону. В колонке «Предмет» есть «по типу»: категории аукциона под заголовками. Выбор запоминается."
+ru["The button in the header (or /ft calc): sums like 12g 50s * 20 - 15%. Shift+click an item (Alt+click in ForeverTrading): its price - the lowest lot, the median, the fair price or the vendor's. Under the result: what the cut leaves."] =
+    "Кнопка в шапке (или /ft calc): расчёты вроде 12з 50с * 20 - 15%. Shift+клик по предмету (в ForeverTrading — Alt+клик) — его цена: мин. лот, медиана, справедливая или у торговца. Под результатом — что останется после комиссии."
+ru["The auction house cut"] = "Комиссия аукциона"
+ru["Set in Settings > Prices: 5% at your faction's auction house, 15% at Blackwater, or numbers of your own. Blackwater's sales were counted at 5%."] =
+    "Задаётся в «Настройки > Цены»: 5% у аукциона фракции, 15% у Черноводья или свои цифры. Раньше продажи у Черноводья считались с 5%."
+ru["Two prices, honest deals"] = "Две цены, честные сделки"
+ru["Item tooltips show your faction's auction house and Blackwater, each with its lowest lot and median. Deals between the houses count on the lower of the two, only where it sells, with the deposit there: no more 999g lots nobody buys."] =
+    "В подсказке предмета — аукцион фракции и Черноводье, у каждого мин. лот и медиана. Сделки между аукционами считаются по меньшей из двух цен, только там, где товар продаётся, с учётом залога — без лотов по 999з, которые никто не покупает."
+ru["Several at once"] = "Сразу несколько"
+ru["Selling: identical items that don't stack are one row with how many - post several at once, each its own auction."] =
+    "«Продажа»: одинаковые нестакающиеся вещи — одна строка с количеством; можно выставить сразу несколько, каждую отдельным лотом."
+ru["Price history in the exchange"] = "История цен в обмене"
+ru["Settings > Exchange > Price history too: someone new gets the closing prices of the last 3 days with the exchange, and signals work at once. Off by default."] =
+    "«Настройки > Обмен > Также историю цен (3 дня)»: новичок получает при обмене цены закрытия за 3 дня — и сигналы работают сразу. По умолчанию выключено."
+ru["With TradeSkillMaster installed a click on an item opens it in ForeverTrading (TSM took it), and \"Open ForeverTrading instead of the auction house window\" hides TSM's window too. Mastercraft is off by default (Settings > Sources)."] =
+    "С установленным TradeSkillMaster щелчок по предмету открывает его в ForeverTrading (раньше его забирал TSM), а «Открывать ForeverTrading вместо окна аукциона» прячет и окно TSM. Mastercraft по умолчанию выключен («Настройки > Источники данных»)."
+ru["Click a column's title: the list sorted by it; again: the other way round; a third time: the list's own order. \"by type\" in the Item column: the auction house's categories, each under a heading. The choice is kept, on every page with such columns."] =
+    "Щелчок по заголовку колонки — список сортируется по ней; ещё раз — в обратную сторону; третий раз — обычный порядок списка. «по типу» в колонке «Предмет» — по категориям аукциона, каждая под своим заголовком. Выбор запоминается — так на всех страницах с такими колонками."
+
+-- v1.1.5: thanks (Settings, What's new)
+ru["Thanks"] = "Благодарность"
+ru["Special thanks"] = "Отдельные благодарности"
+ru["Thanks: %s"] = "Спасибо: %s"
+ru["Settings > Sources > TradeSkillMaster (off by default): the prices TSM's desktop app downloads go into the history at each login, and while an item's own history is short TSM's market value and the region's sales stand in."] =
+    "«Настройки > Источники данных > TradeSkillMaster» (по умолчанию выключено): цены, которые скачивает приложение TSM, при каждом входе попадают в историю, а пока своей истории у предмета мало — в ход идут рыночная цена TSM и продажи по региону."
