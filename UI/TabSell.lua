@@ -564,6 +564,10 @@ local function Facts(e)
         local m = FT.Owned.Market(key)
         if m and m.mine and m.mine <= math.ceil(p) then
             parts[#parts + 1] = FT.C("accent", m.low == m.mine and L["yours too"] or L["your lot"])
+        elseif s.low then
+            -- a cheaper lot or two that aren't the price (its age: no room)
+            parts[#parts + 1] = FT.C("accent", string.format(L["a lot at %s aside"], FT.Money(s.low, "short")))
+            t = nil
         elseif listed then
             parts[#parts + 1] = FT.Num(listed) .. " " .. L["pcs"]
         end

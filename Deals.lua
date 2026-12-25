@@ -241,6 +241,8 @@ end
 local function Judge(id, mine, below, look)
     local p, t, _, _, gone = FT.Price(id)
     if not (p and t) or gone then return nil end
+    -- (the cheapest lot can be bought, whether it is the price or not)
+    p = FT.Hist.Lowest(id) or p
     if look then
         look.items = look.items + 1
         if not look.newest or t > look.newest then look.newest = t end

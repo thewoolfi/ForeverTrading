@@ -240,6 +240,7 @@ end
 
 -- { price, t, source, listed, ch1, ch7, ch30, avg, dev, rsi, hi7, lo7, hi30, lo30, vol, days, auctions,
 --   sellers, closes, daily, fair, typicalQ, spike, sale (the price to count on when selling),
+--   low (a cheaper lot that isn't the price), doubt (it may become it: its order book isn't read yet),
 --   auctionsNow, sellersNow (of the newest measurement), typicalN, typicalS (usual auctions, sellers),
 --   prev (the check half an hour or more before: t, p, q, n, sl), sinceP (price change since, a fraction),
 --   sinceQ, sinceN, sinceS (listed, auctions, sellers: more (+) or fewer (-) since), flood, crowd, dropped }
@@ -303,6 +304,7 @@ function An.Stats(itemID)
     local l = FT.Hist.Latest(itemID)
     if l and s.t and l.t == s.t and not l.gone then
         s.auctionsNow, s.sellersNow = l.n, l.sl
+        s.low, s.doubt = l.low, l.doubt
     end
     if book and s.t and book.t and book.t >= s.t - 600 and book.source ~= "mastercraft" then
         s.auctionsNow = s.auctionsNow or ((book.auctions or 0) > 0 and book.auctions or nil)

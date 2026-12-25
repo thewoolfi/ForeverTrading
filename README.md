@@ -24,6 +24,8 @@ house, without scanning), and the region's real sales help judge liquidity.
 - **Scanning** - *Full scan* (the whole auction house in seconds, any time; an optional deep scan reads every
   auction once every 15 minutes) and *My items* (order books of your recipe items, materials, watchlist and
   holdings). Whatever you look at yourself on the auction house is recorded too.
+- **One cheap lot isn't the price** - a few lots far under the rest are passed over; when a scan finds an item of yours
+  suddenly 40%+ cheaper, its order book is read first (or the price counts when it is still low an hour later).
 - **Live prices** - with the auction house open, the item you have open is searched again every 8 seconds.
   **More** on any chart opens the item in its own window with large charts and its order book.
 - **Price exchange** - ForeverTrading users in a guild or group share their scans: when your prices are more
@@ -93,6 +95,7 @@ English (Settings > Language).
 | ПОКУПАТЬ | цена ниже средней на 15%+ или RSI ≤ 30 |
 | КРАФТИТЬ | прибыль ≥ 20s и маржа ≥ 10%, предмет регулярно бывает на аукционе, цена не падает >10% за неделю |
 | СЛЕДИТЬ / РИСК / УБЫТОК | малая прибыль / редко продаётся или цена падает / крафт в минус |
+| Один дешёвый лот | несколько лотов намного дешевле остальных в цену не входят; если скан нашёл ваш предмет вдруг дешевле на 40%+, сначала читается его стакан (или цена учитывается, если через час она всё ещё низкая) |
 | Скачок / быстрое падение | цена выше справедливой на 50%+ (дешёвое скупили и перевыставили): прибыль и сигналы считаются по справедливой цене; ниже на 20%+ (конкуренты сбивают цену): крафт получает РИСК. Справедливая цена — медиана цен за последние дни без последнего часа, взвешенная по числу лотов, времени и свежести |
 
 ## Данные

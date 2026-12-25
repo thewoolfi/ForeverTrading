@@ -405,13 +405,102 @@ end
 local pricesSource
 local function FirePricesChanged() FT.Fire("FT_PRICES_CHANGED", pricesSource) end
 
+---------------------------------------------------------------------------
+-- One cheap lot isn't the price. With the order book: a few lots far under the rest are passed over. With the lowest
+-- price alone (a browse list, another player's prices): one far under the usual is doubted - the price stays what it
+-- was - until its order book is read, or a look an hour later still finds it low. Only of the items that matter to you:
+-- theirs are read right after the scan (Scanner.lua) - and most sudden falls are real, so nothing is held back for long.
+---------------------------------------------------------------------------
+local FEW = 0.03         -- the bottom of an order book: up to this much of all that is listed...
+local FEW_UNDER = 0.2    -- ...is passed over when it is cheaper than the rest by more than this
+local SUDDEN = 0.6       -- a lowest price alone: doubted under this much of the last price and of the usual one
+local STANDS = 3600      -- still low this much later: it is the price
+local USUAL_DAYS = 3     -- the last price older than this says nothing about today's
+
+-- the price by an order book's levels (cheapest first), and its cheapest lot when that isn't the price
+function H.BookPrice(levels)
+    local all, sum, solid = 0, 0, nil
+    for _, lv in ipairs(levels) do all = all + lv[2] end
+    for _, lv in ipairs(levels) do
+        sum = sum + lv[2]
+        if sum > all * FEW then
+            solid = lv[1]
+            break
+        end
+    end
+    local low = levels[1][1]
+    for _, lv in ipairs(levels) do
+        if not solid or lv[1] >= solid * (1 - FEW_UNDER) then return lv[1], lv[1] > low and low or nil end
+    end
+    return low
+end
+
+-- the middle close of its last days
+local function UsualClose(itemID, tr)
+    local closes = { tr.c }
+    for _, c in ipairs(RecentDays(itemID, 5)) do closes[#closes + 1] = c.c end
+    if #closes < 2 then return nil end
+    table.sort(closes)
+    return closes[math.ceil(#closes / 2)]
+end
+
+-- a lowest price alone: too low to be believed yet? (r.doubts[id] = when it was first seen so low: kept in the saved
+-- data - the next look may come after a /reload)
+local function Doubt(itemID, p, t)
+    local r = FT.R()
+    local since = r.doubts and r.doubts[itemID]
+    local tr = Today(itemID)
+    local usual = tr and p < tr.c * SUDDEN and FT.Day(t) - tr.d <= USUAL_DAYS and H.Tracked(itemID)
+        and UsualClose(itemID, tr)
+    local low = usual and p < usual * SUDDEN or false
+    if tr and Minutes(t) < tr.m then return low end -- older than what we have
+    if not low then
+        if since then r.doubts[itemID] = nil end
+        return false
+    end
+    if not since then
+        r.doubts = r.doubts or {}
+        r.doubts[itemID] = t
+        return true
+    end
+    if t - since < STANDS then return true end
+    r.doubts[itemID] = nil
+    return false
+end
+
+-- the items doubted now
+function H.Doubted()
+    local ids = {}
+    for itemID in pairs(FT.R().doubts or {}) do
+        local l = latest[itemID]
+        if l and l.doubt then ids[#ids + 1] = itemID end
+    end
+    table.sort(ids)
+    return ids
+end
+
+-- the cheapest lot of the newest look, the price or not (nil: none, or not looked at this session)
+function H.Lowest(itemID)
+    local l = latest[itemID]
+    if not l or l.gone then return nil end
+    return l.low or l.p
+end
+
 -- The one way prices come in: the lowest unit buyout `p` of an item, how many are listed `q`, in how many
 -- auctions `n` by how many sellers `sl` (q, n and sl may be unknown), seen at time `t`, by `source`
--- ("full", "mine", "live", "auctionator"...)
-function H.Observe(itemID, p, q, n, t, source, sl)
+-- ("full", "mine", "live", "auctionator"...); levels: its order book, when it was read
+function H.Observe(itemID, p, q, n, t, source, sl, levels)
     itemID = type(itemID) == "number" and itemID or tonumber(itemID)
     if not itemID or type(p) ~= "number" or p <= 0 then return end
     t = t or time()
+    local low, doubt
+    if levels and levels[1] then
+        p, low = H.BookPrice(levels)
+        local r = FT.R()
+        if r.doubts then r.doubts[itemID] = nil end
+    elseif Doubt(itemID, p, t) then
+        p, low, doubt = Today(itemID).c, p, true
+    end
     local cur = latest[itemID]
     if not cur or t >= cur.t then
         -- the measurement before this one stays at hand (what changed since)
@@ -422,12 +511,14 @@ function H.Observe(itemID, p, q, n, t, source, sl)
         if cur then
             -- the same table again (no new one for every price of a full scan)
             cur.p, cur.q, cur.n, cur.sl, cur.t, cur.source, cur.gone = p, q, n, sl, t, source, nil
+            cur.low, cur.doubt = low, doubt
         else
-            latest[itemID] = { p = p, q = q, n = n, sl = sl, t = t, source = source }
+            latest[itemID] = { p = p, q = q, n = n, sl = sl, t = t, source = source, low = low, doubt = doubt }
         end
     end
     ObserveDay(itemID, p, q, n, t)
-    if H.Tracked(itemID) then ObserveIntraday(itemID, p, q, n, t, sl) end
+    -- (a price in doubt is no measurement)
+    if not doubt and H.Tracked(itemID) then ObserveIntraday(itemID, p, q, n, t, sl) end
     if source ~= "live" then H.MarkChanged(nil, itemID) end
     if not QUIET[source] then
         pricesSource = source
@@ -825,7 +916,7 @@ end)
 -- forget all of our history of this server (of the auction house on)
 function H.ClearAll()
     local r = FT.R()
-    r.snaps, r.books, r.scans, r.days, r.today, r.listed, r.sales = {}, {}, {}, {}, {}, nil, nil
+    r.snaps, r.books, r.scans, r.days, r.today, r.listed, r.sales, r.doubts = {}, {}, {}, {}, {}, nil, nil, nil
     r.meta.listedAt = nil
     wipe(cache)
     wipe(latest)
@@ -891,6 +982,7 @@ function H.DropUnseen(days, remove)
                         if r.books then r.books[id] = nil end
                         if r.sales then r.sales[id] = nil end
                         if r.listed then r.listed[id] = nil end
+                        if r.doubts then r.doubts[id] = nil end
                         if s then
                             for _, t in ipairs({ s.today, s.days, s.cache, s.latest, s.before, s.books, s.dirtyToday,
                                 s.daysPending, s.snapsFrom, s.dirtyBooks }) do
