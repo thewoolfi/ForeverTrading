@@ -204,16 +204,45 @@ function FT.ServerOf(realm)
     end
 end
 
+-- Forever's GetRealmName() can give "" (to some players always): the server is told by the game's own rules then -
+-- the region and the kind of realm, the same "eu-pvp" its name would give. "?" when they don't say either.
+local REGIONS = { "us", "kr", "eu", "tw", "cn" } -- GetCurrentRegion()
+local function ServerByRules()
+    local region = GetCurrentRegion and REGIONS[GetCurrentRegion()]
+    local rules = Enum and Enum.GameRule
+    if not (region and rules and rules.PvPRuleset and C_GameRules and C_GameRules.IsGameRuleActive) then return "?" end
+    local function On(rule) return rule ~= nil and C_GameRules.IsGameRuleActive(rule) end
+    local kind
+    if On(rules.HardcoreRuleset) then
+        kind = "hardcore"
+    elseif On(rules.RPRuleset) then
+        kind = On(rules.PvPRuleset) and "roleplay-pvp" or "roleplay"
+    else
+        kind = On(rules.PvPRuleset) and "pvp" or "normal"
+    end
+    return region .. "-" .. kind
+end
+
+-- the server this character is on: by the realm's name, else what it was the last time the game gave one, else by
+-- the game's rules (the same all session once logged in: FT.server)
+function FT.Server()
+    if FT.server then return FT.server end
+    local server = FT.ServerOf(GetRealmName and GetRealmName())
+    if server ~= "?" then return server end
+    local c = FT.db and FT.db.chars[UnitGUID("player") or ""]
+    if c and c.server and c.server ~= "?" then return c.server end
+    return ServerByRules()
+end
+
 function FT.SideKey()
-    local realm = GetRealmName and GetRealmName() or "?"
     local faction = UnitFactionGroup and UnitFactionGroup("player") or "?"
-    return FT.ServerOf(realm) .. "-" .. tostring(faction)
+    return FT.Server() .. "-" .. tostring(faction)
 end
 
 -- the data key of an auction house: your faction's is the server and side (as always); Blackwater, the neutral
 -- one, is shared by both factions
 function FT.HouseKey(house)
-    if house == "neutral" then return FT.ServerOf(GetRealmName and GetRealmName() or "?") .. "-Neutral" end
+    if house == "neutral" then return FT.Server() .. "-Neutral" end
     return FT.sideKey or FT.SideKey()
 end
 
@@ -241,6 +270,34 @@ end
 -- Data of this server and side whichever the auction house (the deals journal, the craft queue, users met)
 function FT.Side()
     return Realm(FT.sideKey or FT.SideKey())
+end
+
+-- 1.1.2027 and before kept the data of a server the game gave no name of under "?-Horde", "?-Neutral": it goes to this
+-- character's server, now that it is known - when this character, or another of its realm (the number in the GUID),
+-- was filed there. The others filed there go along: they were taken for one server's all the time (each says its own
+-- at its next login).
+local function AdoptUnknown()
+    if FT.server == "?" then return end
+    local chars, realms = FT.db.chars, FT.db.realms
+    local function RealmID(guid) return type(guid) == "string" and guid:match("^Player%-(%d+)%-") or nil end
+    local mine, here = RealmID(FT.charKey), false
+    for guid, c in pairs(chars) do
+        if type(c.side) == "string" and c.side:sub(1, 2) == "?-" and (guid == FT.charKey or (mine and RealmID(guid) == mine)) then
+            here = true
+        end
+    end
+    if not here then return end
+    for _, whose in ipairs({ tostring(UnitFactionGroup("player")), "Neutral" }) do
+        local from, to = "?-" .. whose, FT.server .. "-" .. whose
+        if realms[from] then
+            realms[to] = realms[to] and FT.Hist.JoinRealms(realms[to], realms[from]) or realms[from]
+            realms[from] = nil
+            FT.Debug("server:", from, "is", to, "now")
+        end
+        for _, c in pairs(chars) do
+            if c.side == from then c.side = to end
+        end
+    end
 end
 
 local function InitDB()
@@ -872,7 +929,9 @@ FT.On("ADDON_ACTION_FORBIDDEN", function(...) Blocked(true, ...) end)
 
 FT.On("PLAYER_LOGIN", function()
     FT.charKey = UnitGUID("player")
+    FT.server = FT.Server()
     FT.sideKey = FT.SideKey()
+    AdoptUnknown()
     local c = FT.db.chars[FT.charKey] or {}
     FT.db.chars[FT.charKey] = c
     -- the auction house whose prices this character looked at last (talking to an auctioneer picks its own)
@@ -880,7 +939,7 @@ FT.On("PLAYER_LOGIN", function()
     FT.houseKey = FT.HouseKey(FT.house)
     c.name = UnitName("player")
     c.realm = GetRealmName()
-    c.server = FT.ServerOf(c.realm)
+    c.server = FT.server
     c.faction = UnitFactionGroup("player")
     c.classFile = select(2, UnitClass("player"))
     c.side = FT.sideKey

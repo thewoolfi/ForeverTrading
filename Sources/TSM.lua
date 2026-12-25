@@ -77,12 +77,15 @@ local function Squash(s)
 end
 
 -- the realm key of TSM's data for this character: "Realm-Faction", GetRealmName() and the faction, as TSM itself
--- picks it (letter case, spaces and apostrophes aside)
+-- picks it (letter case, spaces and apostrophes aside). On Forever TSM names the realm by its kind alone: "PvP-Horde",
+-- "Roleplay PvP-Horde" - told from our own name of the server ("eu-pvp", "eu-roleplay-pvp").
 local function MyRealm()
     local faction = UnitFactionGroup("player")
     if not faction then return nil end
     local want = { Squash((GetRealmName() or "") .. "-" .. faction) }
-    if GetNormalizedRealmName then want[2] = Squash((GetNormalizedRealmName() or "") .. "-" .. faction) end
+    if GetNormalizedRealmName then want[#want + 1] = Squash((GetNormalizedRealmName() or "") .. "-" .. faction) end
+    local kind = FT.Server():match("^%l%l%-(.+)$")
+    if kind then want[#want + 1] = Squash(kind:gsub("%-", "") .. "-" .. faction) end
     local only, count = nil, 0
     for key, b in pairs(blocks) do
         if b.AUCTIONDB_NON_COMMODITY_DATA then
