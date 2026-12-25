@@ -172,7 +172,7 @@ local function Collect()
         if signal == "NODATA" then early = early + 1 end
         if signal == "BUY" then
             buy[#buy + 1] = { id = id, signal = "BUY", strength = strength, reason = reason,
-                value = FT.Money(s.price, "short"), sortV = -(s.dev or 0) * 100 + (strength or 0) }
+                value = FT.Money(s.price, "short"), sortV = -(s.devMid or s.dev or 0) * 100 + (strength or 0) }
         end
     end
 
@@ -623,7 +623,7 @@ function T.Refresh()
         T.RefreshDeals()
         return
     end
-    T.rules:SetText(string.format(L["Sell: %d%% above the %d-day average or RSI 70+.  Buy: %d%% below or RSI 30-.  Craft: profit from %s and margin from %d%%."],
+    T.rules:SetText(string.format(L["Sell: %d%% above the %d-day average or RSI 70+.  Buy: %d%% below the median and not flooded, or RSI 30-.  Craft: profit from %s and margin from %d%%."],
         FT.S.sellAbove, FT.S.avgDays, FT.S.buyBelow, FT.Money(FT.S.minProfit, "short"), FT.S.minMargin))
     local sell, craft, buy, hold, tooEarly, risky, junk = Collect()
     -- selling and buying compare today with the days before: without them, say so

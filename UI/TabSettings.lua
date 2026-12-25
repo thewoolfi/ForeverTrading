@@ -283,7 +283,7 @@ function T.Build(p)
     MoneyField(sg, "minProfit", L["Craft: minimum profit"], L["A recipe with less profit gets WATCH instead of CRAFT."])
     Number(sg, "minMargin", L["Craft: minimum margin"], "%", nil, false, 0, 500)
     Number(sg, "sellAbove", L["Sell when the price is above average by"], "%", nil, false, 1, 500)
-    Number(sg, "buyBelow", L["Buy when the price is below average by"], "%", nil, false, 1, 95)
+    Number(sg, "buyBelow", L["Buy when the price is below the median by"], "%", nil, false, 1, 95)
     Choice(sg, "avgDays", L["Average over"], { { 7, L["7 days"] }, { 14, L["14 days"] }, { 30, L["30 days"] } })
     Check(sg, "spikeGuard", L["Don't trust buyouts"],
         L["Someone bought out the cheap lots and listed them far higher: the lowest price then says little. The fair price is the median of the prices of the last days up to an hour ago, each weighted by how many were listed at it and how recent it is. When the price is far above it, profits and signals count the fair price."])
