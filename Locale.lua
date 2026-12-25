@@ -96,6 +96,8 @@ ru["open / close"] = "открыть / закрыть"
 ru["Not enough price history yet"] = "Пока мало истории цен"
 ru["%s above the %d-day average"] = "%s выше средней за %d дн."
 ru["%s below the %d-day average"] = "%s ниже средней за %d дн."
+ru["%s below the %d-day median"] = "%s ниже медианы за %d дн."
+ru["Cheap, but flooded: %s listed, usually ~%s - it may fall further"] = "Дёшево, но завал: выставлено %s, обычно ~%s — цена может упасть ещё"
 ru["%s below the %d-day average: wait"] = "%s ниже средней за %d дн. — лучше подождать"
 ru["%s above its price of the last hours"] = "%s выше цены последних часов"
 ru["%s below its price of the last hours"] = "%s ниже цены последних часов"
@@ -309,8 +311,8 @@ ru["Nothing you own is priced high right now."] = "Сейчас ничего и�
 ru["No recipe clears your profit and margin thresholds right now."] = "Сейчас ни один рецепт не проходит ваши пороги прибыли и маржи."
 ru["None of your materials is on a dip."] = "Ни один из ваших материалов сейчас не на просадке."
 ru["Nothing to worry about."] = "Поводов для беспокойства нет."
-ru["Sell: %d%% above the %d-day average or RSI 70+.  Buy: %d%% below or RSI 30-.  Craft: profit from %s and margin from %d%%."] =
-    "Продажа: на %d%% выше средней за %d дн. или RSI 70+.  Закупка: на %d%% ниже или RSI 30-.  Крафт: прибыль от %s и маржа от %d%%."
+ru["Sell: %d%% above the %d-day average or RSI 70+.  Buy: %d%% below the median and not flooded, or RSI 30-.  Craft: profit from %s and margin from %d%%."] =
+    "Продажа: на %d%% выше средней за %d дн. или RSI 70+.  Закупка: на %d%% ниже медианы и без завала или RSI 30-.  Крафт: прибыль от %s и маржа от %d%%."
 
 -- portfolio page
 ru["Bags, banks and mailboxes of your characters on this server, at auction house prices"] =
@@ -359,7 +361,7 @@ ru["Message in chat on a price alert"] = "Сообщение в чат при ц
 ru["Craft: minimum profit"] = "Крафт: минимальная прибыль"
 ru["Craft: minimum margin"] = "Крафт: минимальная маржа"
 ru["Sell when the price is above average by"] = "Продавать, если цена выше средней на"
-ru["Buy when the price is below average by"] = "Закупать, если цена ниже средней на"
+ru["Buy when the price is below the median by"] = "Закупать, если цена ниже медианы на"
 ru["Average over"] = "Средняя за"
 ru["Data"] = "Данные"
 ru["Intraday history for every item"] = "Почасовая история для всех предметов"

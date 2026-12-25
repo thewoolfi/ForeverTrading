@@ -66,6 +66,17 @@ function An.Mean(values, from, to)
     return n > 0 and sum / n or nil
 end
 
+-- the middle one: one day at five times the price moves an average, not this
+function An.Median(values)
+    local n = #values
+    if n == 0 then return nil end
+    local v = {}
+    for i = 1, n do v[i] = values[i] end
+    table.sort(v)
+    local m = math.floor(n / 2)
+    return n % 2 == 1 and v[m + 1] or (v[m] + v[m + 1]) / 2
+end
+
 -- standard deviation of day-to-day changes
 function An.Volatility(values)
     if #values < 3 then return nil end
@@ -238,7 +249,8 @@ local function Falling(s)
     return s.price < s.fair * (1 - (FT.S.fallBelow or 20) / 100)
 end
 
--- { price, t, source, listed, ch1, ch7, ch30, avg, dev, rsi, hi7, lo7, hi30, lo30, vol, days, auctions,
+-- { price, t, source, listed, ch1, ch7, ch30, avg, dev, mid, devMid, midQ (the median price of the same days,
+--   the price against it, the median listed: what is cheap goes by them), rsi, hi7, lo7, hi30, lo30, vol, days, auctions,
 --   sellers, closes, daily, fair, typicalQ, spike, sale (the price to count on when selling),
 --   auctionsNow, sellersNow (of the newest measurement), typicalN, typicalS (usual auctions, sellers),
 --   prev (the check half an hour or more before: t, p, q, n, sl), sinceP (price change since, a fraction),
@@ -264,12 +276,14 @@ function An.Stats(itemID)
 
     -- the average of the last N days, today left out (that's what we compare today with)
     local avgDays = FT.S.avgDays
-    local sum, n, days14 = 0, 0, 0
+    local sum, n, days14, prices, amounts = 0, 0, 0, {}, {}
     local hi7, lo7, hi30, lo30
     for _, c in ipairs(daily) do
         local age = today - c.day
         if age >= 1 and age <= avgDays then
             sum, n = sum + c.c, n + 1
+            prices[n] = c.c
+            if c.v and c.v > 0 then amounts[#amounts + 1] = c.v end
         end
         if age <= 13 then days14 = days14 + 1 end
         if age <= 6 then
@@ -283,6 +297,7 @@ function An.Stats(itemID)
     end
     s.avgN = n
     s.avg = n > 0 and sum / n or nil
+    s.mid, s.midQ = An.Median(prices), An.Median(amounts)
     s.hi7, s.lo7, s.hi30, s.lo30 = hi7, lo7, hi30, lo30
     s.days = days14
     -- how many days this item has history at all (liquidity can't be judged on a day or two)
@@ -318,6 +333,9 @@ function An.Stats(itemID)
     -- the first day the market is watched (no day before today): the fair price of the hours seen is the average
     if not s.avg and s.fair and Watched(avgDays) <= 1 then s.avg, s.avgN, s.avgFair = s.fair, 0, true end
     s.dev = Change(s.price, s.avg)
+    -- (the average is another's, or of the hours seen: nothing of our own days to take the middle of)
+    if s.avgTSM or s.avgFair then s.mid, s.midQ = nil, nil end
+    s.devMid = Change(s.price, s.mid)
     s.spike = Spike(s)
     s.falling = Falling(s)
     s.sale = s.spike and s.fair or s.price
@@ -480,6 +498,9 @@ local function AboveText(s, dev)
     return string.format(L["%s above the %d-day average"], FT.Pct(dev, true), (s.avgN or 0) >= 3 and FT.S.avgDays or s.avgN)
 end
 local function BelowText(s, dev)
+    if s.mid then
+        return string.format(L["%s below the %d-day median"], FT.Pct(dev, true), (s.avgN or 0) >= 3 and FT.S.avgDays or s.avgN)
+    end
     if s.avgTSM then return string.format(L["%s below TSM's market value"], FT.Pct(dev, true)) end
     if s.avgFair then return string.format(L["%s below its price of the last hours"], FT.Pct(dev, true)) end
     return string.format(L["%s below the %d-day average"], FT.Pct(dev, true), (s.avgN or 0) >= 3 and FT.S.avgDays or s.avgN)
@@ -574,13 +595,28 @@ function An.HoldingSignal(itemID)
     return signal, strength, reason
 end
 
--- for a material you need: buy now?
+-- flooded, for a buyer: against the median listed over the days of the average (a flood that has grown for days is
+-- usual already for s.flood, which goes by the last few) or by s.flood; what is usual then, nil: not flooded
+local function Glut(s)
+    local more = 1 + (FT.S.floodAbove or 50) / 100
+    if s.listed and s.midQ and s.listed >= s.midQ * more and s.listed - s.midQ >= FLOOD_MIN then return s.midQ end
+    return s.flood and s.typicalQ or nil
+end
+
+-- for a material you need: buy now? Cheap goes by the median of the days: after a day or two at a jump the average
+-- stands high, and the usual price would look like a dip. Cheap because the market is flooded isn't a dip either: the
+-- price may well fall on.
 function An.BuySignal(s)
     if not Enough(s) then return "NODATA", 0, L["Not enough price history yet"] end
     local th = FT.S.buyBelow / 100
-    local dev = s.dev or 0
+    local dev = s.devMid or s.dev or 0
     local cold = s.rsi and s.rsi <= 30
     if dev <= -th or cold then
+        local usual = Glut(s)
+        if usual then
+            return "WATCH", 1, string.format(L["Cheap, but flooded: %s listed, usually ~%s - it may fall further"],
+                FT.Num(s.listed), FT.Num(math.floor(usual + 0.5)))
+        end
         local strength = (dev <= -th and cold) and 3 or 2
         local reason
         if dev <= -th then
@@ -590,8 +626,8 @@ function An.BuySignal(s)
         end
         return "BUY", strength, reason
     end
-    if dev >= th then
-        return "EXPENSIVE", 2, AboveText(s, dev)
+    if (s.dev or 0) >= th then
+        return "EXPENSIVE", 2, AboveText(s, s.dev)
     end
     return "FAIR", 1, L["Price near its average"]
 end
