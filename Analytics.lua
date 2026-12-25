@@ -154,6 +154,9 @@ local DROP = 0.10      -- a price this much lower than at the last check: risky
 local FLOOD_MIN = 3    -- flooded: at least this many more listed than usual too (2 instead of 1 is no flood)
 local CROWD_MIN = 2    -- more sellers: at least this many more than usual too
 local SLOW_HOURS = 12  -- "hardly bought" needs at least this many hours watched
+local SURE_HOURS = 3   -- what sells, as seen from the listings, goes before TSM's figures once watched this long
+local SLOW_RATE = 0.2  -- by TSM's figures: hardly bought when a smaller share of its auctions sells
+local DEAR = 2.5       -- a price this many times what buyers pay on average (TSM, the region): it may not sell
 
 -- fair price, and what is usual (the same weights): how many listed, in how many auctions, by how many sellers
 -- (nil: no prices from before the last hour; the usual auctions and sellers: nil while none were counted)
@@ -226,6 +229,22 @@ function An.FairNow(itemID)
     return fair, sumR > 0 and sumQ / sumR or nil, typicalN, typicalS
 end
 
+-- What sells of an item: as seen from the listings (FT.Sales) once watched for `hours` (3), else by TradeSkillMaster
+-- (when on; tsm = true, with saleRate): { perDay, avgPrice, hours (ours only), ... }; nil when neither is known
+function An.Sells(s, hours)
+    local own, tsm = s and s.sales, s and s.tsm and s.tsm.sells
+    if own and (not tsm or own.hours >= (hours or SURE_HOURS)) then return own end
+    return tsm or nil
+end
+
+-- What buyers pay for it on average (TSM, the region) when `unit` is far above that; nil when it isn't, or when our
+-- own looks have seen what sells here for half a day and more
+function An.PaidUnder(s, unit)
+    local r = An.Sells(s, SLOW_HOURS)
+    local paid = r and r.tsm and r.avgPrice
+    return (paid and unit and unit >= paid * DEAR) and paid or nil
+end
+
 -- far above the fair price: a buyout (or a shortage) - not to be counted on for long (Settings: by how much)
 local function Spike(s)
     if FT.S.spikeGuard == false or not (s.price and s.fair) then return false end
@@ -242,7 +261,8 @@ end
 --   sellers, closes, daily, fair, typicalQ, spike, sale (the price to count on when selling),
 --   auctionsNow, sellersNow (of the newest measurement), typicalN, typicalS (usual auctions, sellers),
 --   prev (the check half an hour or more before: t, p, q, n, sl), sinceP (price change since, a fraction),
---   sinceQ, sinceN, sinceS (listed, auctions, sellers: more (+) or fewer (-) since), flood, crowd, dropped }
+--   sinceQ, sinceN, sinceS (listed, auctions, sellers: more (+) or fewer (-) since), flood, crowd, dropped,
+--   sales (seen from the listings), slow, paid (what buyers pay, when `sale` is far above it) }
 function An.Stats(itemID)
     local s = cache[itemID]
     if s and GetTime() - s.countedAt < STATS_FRESH then return s end
@@ -343,6 +363,10 @@ function An.Stats(itemID)
     s.sales = FT.Sales.Rate(itemID)
     local usual = s.typicalQ or s.listed or 0
     s.slow = (s.sales and s.sales.hours >= SLOW_HOURS and s.sales.perDay < math.max(1, usual * 0.05)) and true or false
+    -- not watched that long: slow when few of its auctions sell, by TradeSkillMaster
+    local sells = An.Sells(s, SLOW_HOURS)
+    if sells and sells.tsm then s.slow = sells.saleRate < SLOW_RATE end
+    s.paid = An.PaidUnder(s, s.sale)
     -- the price fell since the last check (one of the last day)
     s.dropped = (s.sinceP and s.sinceP <= -DROP and time() - s.prev.t <= 86400) and true or false
     cache[itemID] = s
@@ -350,7 +374,7 @@ function An.Stats(itemID)
 end
 
 -- Why selling it (or crafting it to sell) is risky right now: reasons, the strongest first; and which risks they are
--- (kinds: falling, dropped, flood, crowd, slow, rare, week - a craft at risk is tried at the price each points to).
+-- (kinds: falling, dropped, flood, crowd, slow, dear, rare, week - a craft at risk is tried at the price each points to).
 -- liquidity: An.Liquidity of the same stats (given when known)
 function An.Risks(s, liquidity)
     local out, kinds = {}, {}
@@ -371,12 +395,22 @@ function An.Risks(s, liquidity)
         out[#out + 1] = string.format(L["More sellers: %d, usually ~%d"], s.sellersNow, math.floor(s.typicalS + 0.5))
         kinds.crowd = true
     end
-    if s.slow then
+    local sells = An.Sells(s, SLOW_HOURS)
+    if s.slow and sells and sells.tsm then
+        out[#out + 1] = string.format(L["Hardly bought: %d%% of its auctions sell (TSM)"], math.floor(sells.saleRate * 100 + 0.5))
+        kinds.slow = true
+    elseif s.slow then
         out[#out + 1] = string.format(L["Hardly bought: %s with ~%s usually listed"], FT.Sales.PerDayText(s.sales),
             FT.Num(math.floor((s.typicalQ or s.listed or 0) + 0.5)))
         kinds.slow = true
     end
-    if liquidity == "low" then
+    if s.paid then
+        out[#out + 1] = string.format(L["Buyers pay ~%s on average (TSM, the region): the price is %.1f times that"],
+            FT.Money(s.paid, "short"), s.sale / s.paid)
+        kinds.dear = true
+    end
+    -- (said already when TSM tells it hardly sells)
+    if liquidity == "low" and not (kinds.slow and sells.tsm) then
         out[#out + 1] = L["Rarely listed: it may not sell"]
         kinds.rare = true
     end

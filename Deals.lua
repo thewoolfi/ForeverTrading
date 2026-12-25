@@ -130,9 +130,10 @@ local function ToResell(id, p, t, mine, below)
     if not (fair and fair > 0 and p <= fair * (1 - below)) then return nil end
     local liq = FT.An.Liquidity(s)
     if liq ~= "high" and liq ~= "medium" then return nil end
-    -- flooded, more sellers, or hardly bought (seen from the listings): listed again, it may not sell
-    if s.flood or s.crowd or s.slow then return nil end
-    local d = { id = id, kind = "RESELL", unit = p, t = t, fair = fair, liquidity = liq, sales = s.sales }
+    -- flooded, more sellers, or hardly bought (seen from the listings, or by TSM): listed again, it may not sell; and
+    -- a fair price far above what buyers pay isn't one to count on
+    if s.flood or s.crowd or s.slow or FT.An.PaidUnder(s, fair) then return nil end
+    local d = { id = id, kind = "RESELL", unit = p, t = t, fair = fair, liquidity = liq, sales = FT.An.Sells(s) }
     local book = FreshBook(id, t)
     if book then
         local qty, cost, above = LotsUnder(book, math.floor(fair * (1 - below)) + 1, Ours(id, book, mine))

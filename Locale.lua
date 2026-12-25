@@ -1125,8 +1125,8 @@ ru["~%s d"] = "~%s дн."
 ru["Crafts"] = "Крафтов"
 ru["Makes"] = "Выйдет"
 ru["To sell"] = "Продать"
-ru["How long what the crafts make takes to sell at what really sells a day (seen from the listings)."] =
-    "Сколько дней займёт продажа того, что выйдет, при реальных продажах в день (по наблюдениям за стаканом)."
+ru["How long what the crafts make takes to sell at what really sells a day (seen from the listings; TSM's figures until enough was seen)."] =
+    "Сколько дней займёт продажа того, что выйдет, при реальных продажах в день (по наблюдениям за стаканом, а пока их мало — по данным TSM)."
 ru["Sells %s: the %s it makes take about %s."] = "Продаётся %s: %s шт. уйдут примерно за %s."
 ru["Click: the recipe. -/+ : one craft (Shift: five)."] = "Клик: рецепт. -/+ : один крафт (Shift: пять)."
 ru["The queue is empty: pick a recipe and press Queue it."] = "Очередь пуста: выберите рецепт и нажмите «В очередь»."
@@ -1318,12 +1318,12 @@ ru["Exchange stopped: the price history from %s that came is kept."] = "Обме
 
 -- TradeSkillMaster
 ru["Reading TSM's prices"] = "Чтение цен TSM"
-ru["At each login (and /reload) the latest prices TSM's desktop app downloaded for your realm go into ForeverTrading's history - a whole auction house at a time, without scanning (your own newer scans stand). While an item's own history is short, TSM's market value stands in for its average, and the region's sales for its liquidity. Your faction's auction house only."] =
-    "При каждом входе (и /reload) последние цены, которые приложение TSM скачало для вашего реалма, попадают в историю ForeverTrading — весь аукцион разом, без сканирования (ваши более свежие сканы остаются). Пока у предмета мало своей истории, рыночная цена TSM заменяет среднюю, а продажи по региону — ликвидность. Только аукцион вашей фракции."
+ru["At each login (and /reload) the latest prices TSM's desktop app downloaded for your realm go into ForeverTrading's history - a whole auction house at a time, without scanning (your own newer scans stand). While an item's own history is short, TSM's market value stands in for its average, and the region's sales for its liquidity. Until enough of its sales were seen here, TSM tells how many sell a day, what hardly sells and what is priced far above what buyers pay. Your faction's auction house only."] =
+    "При каждом входе (и /reload) последние цены, которые приложение TSM скачало для вашего реалма, попадают в историю ForeverTrading — весь аукцион разом, без сканирования (ваши более свежие сканы остаются). Пока у предмета мало своей истории, рыночная цена TSM заменяет среднюю, а продажи по региону — ликвидность. Пока здесь замечено мало продаж, TSM подсказывает, сколько продаётся в день, что почти не покупают и что стоит намного дороже, чем за него платят. Только аукцион вашей фракции."
 ru["%s above TSM's market value"] = "%s выше рыночной цены TSM"
 ru["%s below TSM's market value"] = "%s ниже рыночной цены TSM"
 ru["%s below TSM's market value: wait"] = "%s ниже рыночной цены TSM — лучше подождать"
-ru["TSM: ~%s a day in the region"] = "TSM: ~%s в день по региону"
+ru["TSM: ~%s a day per auction house (region average)"] = "TSM: ~%s в день на аукцион (в среднем по региону)"
 ru[", %d%% of auctions sell"] = ", продаётся %d%% лотов"
 ru["TSM ~%s/day"] = "TSM ~%s/день"
 ru["Lowest buyout"] = "Минимальный выкуп"
@@ -1333,7 +1333,13 @@ ru["Historical price (60 days)"] = "Историческая цена (60 дн.)
 ru["Region market value"] = "Рыночная цена региона"
 ru["Region historical price"] = "Историческая цена региона"
 ru["Region sale price"] = "Средняя цена продажи (регион)"
-ru["Region sold a day"] = "Продаётся в день (регион)"
+ru["Sold a day per auction house (region)"] = "Продаётся в день на аукцион (регион)"
+ru["~%s a day (TSM)"] = "~%s в день (TSM)"
+ru["Hardly bought: %d%% of its auctions sell (TSM)"] = "Покупают мало: продаётся %d%% лотов (TSM)"
+ru["Buyers pay ~%s on average (TSM, the region): the price is %.1f times that"] = "Платят в среднем ~%s (TSM, регион), а цена в %.1f раза выше"
+ru["At what buyers pay on average - %s"] = "По средней цене покупки — %s"
+ru["%.1f times what buyers pay on average in the region (~%s, TSM): it may not sell."] =
+    "В %.1f раза дороже, чем в среднем платят в регионе (~%s, TSM): может не продаться."
 ru["Region sale rate"] = "Доля продаж (регион)"
 ru["TSM knows your faction's auction house only: here just the region's."] =
     "TSM знает только аукцион вашей фракции: здесь — лишь данные региона."

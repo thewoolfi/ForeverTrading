@@ -494,6 +494,12 @@ local function Warnings(e, unit)
             FT.Money(s.fair, "short")))
         severe = true
     end
+    -- far above what buyers pay (TSM): the lots listed may all be dear, and none of them sell
+    local paid = FT.An.PaidUnder(s, unit)
+    if paid then
+        warns[#warns + 1] = FT.C("accent", string.format(L["%.1f times what buyers pay on average in the region (~%s, TSM): it may not sell."],
+            unit / paid, FT.Money(paid, "short")))
+    end
     -- your own lots: under them while nobody else is; over them, up to the others' (what comes first is yours too)
     local m = not gone and FT.Owned.Market(key) or nil
     if m and m.mine and unit < m.mine then

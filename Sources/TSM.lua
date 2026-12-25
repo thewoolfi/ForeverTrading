@@ -10,7 +10,9 @@
 --    averages, RSI and liquidity fill in on the days you log in without scanning;
 --  * an item never seen by our scans takes TSM's lowest buyout as its price;
 --  * while our own history of an item is short, TSM's market value stands in for the average, its recent value for
---    the fair price, and the region's sales for liquidity.
+--    the fair price, and the region's sales for liquidity;
+--  * until our own looks at an item have seen enough of what sells (FT.Sales), TSM's figures tell it: how many a day,
+--    what hardly sells, and a price far above what buyers pay (An.Sells, An.PaidUnder).
 -- TSM knows one house per faction: nothing of it counts for Blackwater, except what sold in the region (shown only).
 local ADDON, FT = ...
 local L = FT.L
@@ -115,7 +117,8 @@ end
 
 ---------------------------------------------------------------------------
 -- An item's values: { minBuyout, auctions, recent, market, historical (your realm and faction; not at Blackwater),
--- regionMarket, regionHistorical, regionSale, soldPerDay, saleRate (0..1) } - nil when TSM knows nothing of it.
+-- regionMarket, regionHistorical, regionSale, soldPerDay (at one auction house: the region's average), saleRate (0..1),
+-- sells (your faction's house: what sells, as FT.Sales.Rate gives it) } - nil when TSM knows nothing of it.
 -- TSM's data changes only at login (and /reload): the values are kept for the session.
 ---------------------------------------------------------------------------
 local ready = false
@@ -135,6 +138,13 @@ function T.Values(itemID)
         soldPerDay = GetFraction("DBRegionSoldPerDay", itemID),
         saleRate = GetFraction("DBRegionSaleRate", itemID),
     }
+    -- TSM answers nothing for a zero: an item it knows the sales of, with no number a day or no share, sells (almost) none
+    if v.regionSale or v.soldPerDay or v.saleRate then
+        v.soldPerDay, v.saleRate = v.soldPerDay or 0, v.saleRate or 0
+        if not neutral then
+            v.sells = { perDay = v.soldPerDay, saleRate = v.saleRate, avgPrice = v.regionSale, tsm = true }
+        end
+    end
     if not neutral then
         v.minBuyout = Get("DBMinBuyout", itemID)
         v.auctions = Get("DBNumAuctions", itemID)
@@ -223,10 +233,10 @@ end)
 ---------------------------------------------------------------------------
 -- For the pages
 ---------------------------------------------------------------------------
--- "TSM: ~16 a day in the region, 35% of auctions sell" (nil: nothing known)
+-- "TSM: ~16 a day per auction house (region average), 35% of auctions sell" (nil: nothing known)
 function T.SalesText(v)
     if not (v and v.soldPerDay) then return nil end
-    local text = string.format(L["TSM: ~%s a day in the region"], v.soldPerDay < 10 and string.format("%.1f", v.soldPerDay)
+    local text = string.format(L["TSM: ~%s a day per auction house (region average)"], v.soldPerDay < 10 and string.format("%.1f", v.soldPerDay)
         or FT.Num(math.floor(v.soldPerDay + 0.5)))
     if v.saleRate then text = text .. string.format(L[", %d%% of auctions sell"], math.floor(v.saleRate * 100 + 0.5)) end
     return text
@@ -248,7 +258,7 @@ function T.Lines(itemID)
     Money(L["Region market value"], v.regionMarket)
     Money(L["Region historical price"], v.regionHistorical)
     Money(L["Region sale price"], v.regionSale)
-    if v.soldPerDay then out[#out + 1] = { L["Region sold a day"], string.format("%.1f", v.soldPerDay) } end
+    if v.soldPerDay then out[#out + 1] = { L["Sold a day per auction house (region)"], string.format("%.1f", v.soldPerDay) } end
     if v.saleRate then out[#out + 1] = { L["Region sale rate"], string.format("%d%%", math.floor(v.saleRate * 100 + 0.5)) } end
     return out
 end

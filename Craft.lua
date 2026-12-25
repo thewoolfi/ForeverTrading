@@ -219,8 +219,8 @@ end
 
 -- A craft worth it on a shaky market: is the risk real? The price it is profitable above (breakEven), and the craft
 -- tried at the price each risk points to - more listed or more sellers: the lowest close of the week; falling fast:
--- as far again; fallen since the check: as much again; falling for a week: another such week; hardly bought or rarely
--- listed: sold to a vendor. The worst of them: worstProfit, worstText; riskReal: a loss there (false: a profit still;
+-- as far again; fallen since the check: as much again; falling for a week: another such week; far above what buyers
+-- pay: sold at that; hardly bought or rarely listed: sold to a vendor. The worst of them: worstProfit, worstText; riskReal: a loss there (false: a profit still;
 -- nil: nothing to try it against), riskTip: all of it for a tooltip.
 local function Stress(e, qty, vendorUnit)
     local s, kinds, base = e.stats, e.riskKinds or {}, e.sellUnit
@@ -245,6 +245,7 @@ local function Stress(e, qty, vendorUnit)
     end
     if kinds.dropped and s.sinceP and s.sinceP < 0 then AtAH(base * (1 + s.sinceP), "If it drops again as since the check - %s") end
     if kinds.week and s.ch7 and s.ch7 < 0 then AtAH(base * (1 + s.ch7), "Another week like this one - %s") end
+    if kinds.dear then AtAH(s.paid, "At what buyers pay on average - %s") end
     if kinds.slow or kinds.rare then
         if vendorUnit and vendorUnit > 0 then
             Try(vendorUnit * qty - e.cost, string.format(L["If it doesn't sell, to a vendor - %s"], FT.Money(vendorUnit, "short")))

@@ -584,11 +584,13 @@ function T.ShowDetail(keepView)
     for _, id in ipairs(LiveMaterials(r)) do on = on or FT.Scanner.LiveOn(id) end
     d.liveText:SetText(on and (FT.C("up", L["live"]) .. FT.C("dim", " || " .. L["the item and its materials"])) or "")
     local liqNames = { high = L["high"], medium = L["medium"], low = L["low"], unknown = L["no data"] }
-    -- how much really sells (seen from the listings) when known, else how often it is listed
-    local sales = e.stats.sales and FT.Sales.PerDayText(e.stats.sales)
+    -- how much really sells (seen from the listings, or TSM's figures) when known, else how often it is listed
+    local rate = FT.An.Sells(e.stats)
+    local sales = rate and ((rate.tsm and "" or L["sells"] .. " ") .. FT.Sales.PerDayText(rate, true))
     d.cells.sell:SetText(FT.C(FT.SIGNAL_COLORS[e.sell] or "muted", FT.SignalText(e.sell)) .. FT.C("dim", "  ||  ")
-        .. (sales and (FT.C(e.stats.slow and "down" or "text", L["sells"] .. " " .. sales))
+        .. (sales and (FT.C(e.stats.slow and "down" or "text", sales))
             or FT.C("dim", L["liquidity"] .. " " .. liqNames[e.liquidity])))
+    UI.Fit(d.cells.sell, DETAIL_W / 2 - 20, 10)
 
     d.chart:SetData({
         candles = FT.Hist.Daily(r.output, 30),
@@ -673,7 +675,7 @@ local function BuildQueue(p)
         { key = "makes", title = L["Makes"], width = 56, justify = "RIGHT", sort = "makes" },
         { key = "profit", title = L["Profit"], width = 86, justify = "RIGHT", sort = "profit" },
         { key = "days", title = L["To sell"], width = 64, justify = "RIGHT", sort = "days",
-            tip = L["How long what the crafts make takes to sell at what really sells a day (seen from the listings)."] },
+            tip = L["How long what the crafts make takes to sell at what really sells a day (seen from the listings; TSM's figures until enough was seen)."] },
     }
     f.lsort = UI.Sorter("craft.queue", {
         keys = {
@@ -714,7 +716,7 @@ local function BuildQueue(p)
             UI.TipItem(row, x.r.output)
             GameTooltip:AddLine(" ")
             GameTooltip:AddLine(x.e.reason or "", 0.85, 0.87, 0.9, true)
-            local sales = x.e.stats and x.e.stats.sales
+            local sales = FT.An.Sells(x.e.stats)
             if sales then
                 GameTooltip:AddLine(string.format(L["Sells %s: the %s it makes take about %s."], FT.Sales.PerDayText(sales),
                     FT.Num(x.makes), x.days and DaysText(x.days) or "—"), 0.85, 0.87, 0.9, true)

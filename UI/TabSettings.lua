@@ -254,7 +254,7 @@ function T.Build(p)
         L["Its price scans go into ForeverTrading's history; the recipes and holdings of alts you haven't logged in with ForeverTrading come from it."],
         function() FT.Fire("FT_SOURCES_CHANGED"); FT.Fire("FT_RECIPES_CHANGED"); FT.Fire("FT_INVENTORY_CHANGED") end)
     Check(so, "useTSM", "TradeSkillMaster",
-        L["At each login (and /reload) the latest prices TSM's desktop app downloaded for your realm go into ForeverTrading's history - a whole auction house at a time, without scanning (your own newer scans stand). While an item's own history is short, TSM's market value stands in for its average, and the region's sales for its liquidity. Your faction's auction house only."],
+        L["At each login (and /reload) the latest prices TSM's desktop app downloaded for your realm go into ForeverTrading's history - a whole auction house at a time, without scanning (your own newer scans stand). While an item's own history is short, TSM's market value stands in for its average, and the region's sales for its liquidity. Until enough of its sales were seen here, TSM tells how many sell a day, what hardly sells and what is priced far above what buyers pay. Your faction's auction house only."],
         function(on)
             FT.Fire("FT_SOURCES_CHANGED")
             if on then FT.TSM.Import() end
