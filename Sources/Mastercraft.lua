@@ -15,7 +15,9 @@ end
 
 local function SameSide(c)
     if type(c) ~= "table" then return false end
-    if c.realm and FT.ServerOf(c.realm) ~= FT.ServerOf(GetRealmName()) then return false end
+    -- (a character saved while the game gave no realm name: "" - taken as of here, as Mastercraft does)
+    local server = c.realm and FT.ServerOf(c.realm)
+    if server and server ~= "?" and server ~= FT.Server() then return false end
     if c.faction and c.faction ~= UnitFactionGroup("player") then return false end
     return true
 end
@@ -60,7 +62,7 @@ function MC.Book()
     local book = db.prices[FT.SideKey()] or db.prices[(GetRealmName() or "") .. "-" .. faction]
     if type(book) == "table" then return book end
     -- a key written another way, but only of this server and faction (never another server's prices)
-    local myServer = FT.ServerOf(GetRealmName())
+    local myServer = FT.Server()
     local best
     for key, b in pairs(db.prices) do
         if type(key) == "string" and type(b) == "table" and key:sub(-#faction - 1) == "-" .. faction then

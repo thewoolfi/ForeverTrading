@@ -88,6 +88,20 @@ local lastAutoHist = 0
 local function Enc(n) return FT.Hist.Enc(n) end
 local function Dec(s) return FT.Hist.Dec(s) end
 
+-- The side said in the messages: the auction house's data key. Where the game gives no realm name, 1.1.2027 and before
+-- know their server as "?" ("?-Horde"): it is said that way there still, so that they go on hearing us - and "?" heard
+-- is taken as here (a guild and a group are of one server).
+local function Unnamed()
+    local key = FT.houseKey or ""
+    return key ~= "" and "?" .. key:sub(#FT.Server() + 1) or ""
+end
+local function SideText()
+    return FT.ServerOf(GetRealmName and GetRealmName()) == "?" and Unnamed() or FT.houseKey or ""
+end
+local function Ours(side)
+    return side == FT.houseKey or side == Unnamed()
+end
+
 ---------------------------------------------------------------------------
 -- The compact data (format "2"): numbers in printable characters with no separators. Of the 92 printable ones
 -- (no tab - it parts the fields - no "|" nor "\") half end a number and the other half come before its last digit:
@@ -488,10 +502,10 @@ local function Question(channel)
     local have = FT.Hist.MarketTime()
     local ok, code
     if ask.mask then
-        ok, code = Send(channel, "Q", PROTO, FT.houseKey or "", Enc(have > 0 and Wire(have) or 0), ask.manual and "m" or "-",
+        ok, code = Send(channel, "Q", PROTO, SideText(), Enc(have > 0 and Wire(have) or 0), ask.manual and "m" or "-",
             tostring(LANES), ask.mask)
     else
-        ok, code = Send(channel, "Q", PROTO, FT.houseKey or "", Enc(have > 0 and Wire(have) or 0), ask.manual and "m" or "-",
+        ok, code = Send(channel, "Q", PROTO, SideText(), Enc(have > 0 and Wire(have) or 0), ask.manual and "m" or "-",
             tostring(LANES))
     end
     if ok then ask.sentAny = true end
@@ -573,7 +587,7 @@ local function Fresh(t)
 end
 
 local function OnAsk(channel, sender, side, haveWire, flags, maskText)
-    if side ~= FT.houseKey then
+    if not Ours(side) then
         FT.Debug("share:", Short(sender), "asks for another server or side:", side, "(ours:", tostring(FT.houseKey) .. ")")
         return
     end
@@ -583,7 +597,7 @@ local function OnAsk(channel, sender, side, haveWire, flags, maskText)
         FT.Debug("share:", Short(sender), "asks on", channel, "- ours:", FT.Ago(mine), "- not offered:", why)
         if flags ~= "m" then return end
         Soon(function()
-            Send(channel, "N", PROTO, FT.houseKey, sender, why, mine > 0 and Enc(Wire(mine)) or "0")
+            Send(channel, "N", PROTO, SideText(), sender, why, mine > 0 and Enc(Wire(mine)) or "0")
         end)
     end
     if not FT.S.shareSend then return No("off") end
@@ -610,9 +624,9 @@ local function OnAsk(channel, sender, side, haveWire, flags, maskText)
         if o and not o.beaten and not out then
             local ok, code
             if o.hist > 0 then
-                ok, code = Send(o.channel, "O", PROTO, FT.houseKey, Enc(Wire(o.t)), Enc(o.count), Enc(o.hist))
+                ok, code = Send(o.channel, "O", PROTO, SideText(), Enc(Wire(o.t)), Enc(o.count), Enc(o.hist))
             else
-                ok, code = Send(o.channel, "O", PROTO, FT.houseKey, Enc(Wire(o.t)), Enc(o.count))
+                ok, code = Send(o.channel, "O", PROTO, SideText(), Enc(Wire(o.t)), Enc(o.count))
             end
             if not ok then FT.Debug("share: offer not sent:", tostring(code)) end
         end
@@ -620,7 +634,7 @@ local function OnAsk(channel, sender, side, haveWire, flags, maskText)
 end
 
 local function OnOffer(channel, sender, side, tWire, countText, histText)
-    if side ~= FT.houseKey then return end
+    if not Ours(side) then return end
     local w = Dec(tWire)
     if not w then return end
     local t = Local(w)
@@ -637,7 +651,7 @@ end
 
 -- someone has nothing to give us (we pressed Exchange): why, for the report
 local function OnNo(channel, sender, side, target, why, tWire)
-    if not (ask and ask.manual) or side ~= FT.houseKey or not IsMe(target) then return end
+    if not (ask and ask.manual) or not Ours(side) or not IsMe(target) then return end
     local w = Dec(tWire) or 0
     FT.Debug("share:", Short(sender), "has nothing to give:", why)
     if not IsWhisper(channel) then ask.heardBroadcast = true end
@@ -740,7 +754,7 @@ local function StartSending(channel, lanes, dense, prices, give)
     table.sort(list, function(a, b) return a[2] * math.max(1, a[3]) > b[2] * math.max(1, b[3]) end)
     while #list > MAX_ITEMS do table.remove(list) end
     lastStream[channel] = time()
-    local ok, code = Send(channel, dense and "C" or "B", PROTO, FT.houseKey, Enc(Wire(mine)), Enc(#list), tostring(lanes))
+    local ok, code = Send(channel, dense and "C" or "B", PROTO, SideText(), Enc(Wire(mine)), Enc(#list), tostring(lanes))
     FT.Debug("share: sending", #list, "prices on", channel, "-", lanes, "lanes", dense and "compact" or "",
         ok and "" or ("- not sent: " .. tostring(code)))
     if not ok then return end
@@ -902,7 +916,7 @@ function X.StartHistory(channel, lanes, give)
             if give[newest - k] then mask = mask + 2 ^ k end
         end
         h.base = newest
-        local ok, code = Send(channel, "H", PROTO, FT.houseKey, Enc(Wire(FT.DayStart(newest) + 43200)), Enc(mask), Enc(#found),
+        local ok, code = Send(channel, "H", PROTO, SideText(), Enc(Wire(FT.DayStart(newest) + 43200)), Enc(mask), Enc(#found),
             tostring(lanes))
         FT.Debug("share: sending the history of", #found, "items on", channel, ok and "" or ("- not sent: " .. tostring(code)))
         if not ok then
@@ -931,7 +945,7 @@ end
 
 -- dense: its data comes compact ("C" began it)
 local function OnBegin(channel, sender, side, tWire, countText, dense)
-    if side ~= FT.houseKey or streams[sender] then return end
+    if not Ours(side) or streams[sender] then return end
     if Scanning() then
         FT.Debug("share:", Short(sender), "begins - not taken: our own scan runs")
         return
@@ -1053,7 +1067,7 @@ end
 -- Receiving price history: the days we lack go into it (ours stay), and count as days the market was seen
 ---------------------------------------------------------------------------
 local function OnHistBegin(channel, sender, side, noonWire, maskText, countText)
-    if side ~= FT.houseKey or hstreams[sender] or not HistOn() then return end
+    if not Ours(side) or hstreams[sender] or not HistOn() then return end
     local w, mask, count = Dec(noonWire), Dec(maskText), Dec(countText) or 0
     if not (w and mask and count > 0 and count <= MAX_ITEMS) then return end
     -- its newest day in our days (our day starts may differ: its noon tells it)

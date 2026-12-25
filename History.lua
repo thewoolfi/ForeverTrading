@@ -648,6 +648,97 @@ end
 FT.On("FT_READY", PruneAll)
 
 ---------------------------------------------------------------------------
+-- One auction house's saved data kept under two names (Core.lua, AdoptUnknown): put together, before any of it is read
+---------------------------------------------------------------------------
+-- two texts of "key,...;" records in the order of their keys (a day, a time); of a key in both a's stays (`all`: both)
+local function JoinRecords(a, b, all)
+    if not a or a == "" then return b end
+    if not b or b == "" then return a end
+    local list, have = {}, {}
+    for i, text in ipairs({ a, b }) do
+        for rec in text:gmatch("[^;]+") do
+            local key = rec:match("^%w+")
+            if key and (all or (have[key] or i) == i) then
+                have[key] = i
+                list[#list + 1] = { at = Dec(key), n = #list, rec = rec }
+            end
+        end
+    end
+    table.sort(list, function(x, y)
+        if x.at ~= y.at then return x.at < y.at end
+        return x.n < y.n
+    end)
+    local parts = {}
+    for i, x in ipairs(list) do parts[i] = x.rec end
+    return table.concat(parts, ";") .. ";"
+end
+
+-- `from`'s data into `into`'s, a day or a time in both stays as `into` has it; returns `into`
+function H.JoinRealms(into, from)
+    local function Each(field, join)
+        into[field] = into[field] or {}
+        for id, theirs in pairs(from[field] or {}) do
+            local ours = into[field][id]
+            into[field][id] = ours == nil and theirs or join(ours, theirs, id)
+        end
+    end
+    for _, field in ipairs({ "days", "snaps", "sales" }) do
+        Each(field, function(ours, theirs) return JoinRecords(ours, theirs) end)
+    end
+    -- the newest day: the later look's; the other one, when of an earlier day, is finished
+    Each("today", function(ours, theirs, id)
+        local a, b = ParseToday(ours), ParseToday(theirs)
+        if not (a and b) then return a and ours or theirs end
+        local newer = b.d > a.d or (b.d == a.d and b.m > a.m)
+        if b.d > a.d then
+            into.days[id] = JoinRecords(DayRecord(a) .. ";", into.days[id])
+        elseif b.d < a.d then
+            into.days[id] = JoinRecords(into.days[id], DayRecord(b) .. ";")
+        end
+        return newer and theirs or ours
+    end)
+    -- an open day must be after the finished ones: an older one joins them
+    for id in pairs(from.days or {}) do
+        local tr, last = ParseToday(into.today[id]), into.days[id]:sub(-60):match("(%w+),[^;]*;$")
+        if tr and last and Dec(last) >= tr.d then
+            into.days[id], into.today[id] = JoinRecords(into.days[id], DayRecord(tr) .. ";"), nil
+        end
+    end
+    Each("books", function(ours, theirs)
+        return (Dec(theirs:match("^%w+")) or 0) > (Dec(ours:match("^%w+")) or 0) and theirs or ours
+    end)
+    Each("meta", function(ours, theirs)
+        return type(ours) == "number" and type(theirs) == "number" and math.max(ours, theirs) or ours
+    end)
+    local scans, at = into.scans or {}, {}
+    for _, s in ipairs(scans) do at[s.t or 0] = true end
+    for _, s in ipairs(from.scans or {}) do
+        if not at[s.t or 0] then scans[#scans + 1] = s end
+    end
+    table.sort(scans, function(x, y) return (x.t or 0) < (y.t or 0) end)
+    while #scans > 300 do table.remove(scans, 1) end
+    into.scans = scans
+    -- the deals journal: every event of both (one of them not put right yet: both looked through again, Journal.lua)
+    if into.journal and from.journal then
+        into.journal = JoinRecords(into.journal, from.journal, true)
+        into.journalV = math.min(into.journalV or 1, from.journalV or 1)
+        from.journalV = nil
+    end
+    -- the rest (the craft queue, the carry list, users met...): what `into` lacks
+    for field, theirs in pairs(from) do
+        local ours = into[field]
+        if ours == nil then
+            into[field] = theirs
+        elseif type(ours) == "table" and type(theirs) == "table" and field ~= "scans" then
+            for k, v in pairs(theirs) do
+                if ours[k] == nil then ours[k] = v end
+            end
+        end
+    end
+    return into
+end
+
+---------------------------------------------------------------------------
 -- Order books (the listings of an item at each price)
 ---------------------------------------------------------------------------
 local books = {} -- this session, every item
