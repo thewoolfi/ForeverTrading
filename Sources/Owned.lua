@@ -234,7 +234,7 @@ end
 
 -- Undercut: wait, or take it off and post it again? { kind = "wait" / "repost" / "low" / "check", target (the price
 -- to post again at: the others' lowest - at one price the lot posted later sells first), text }. It weighs what is
--- listed under yours against what sells in the time yours has left (FT.Sales), and a price posted again far under the
+-- listed under yours against what sells in the time yours has left (An.Sells), and a price posted again far under the
 -- fair or the vendor's price.
 function O.Advice(a)
     local low, c = O.Undercut(a)
@@ -245,8 +245,8 @@ function O.Advice(a)
     if (vendor and target * (1 - FT.Cut()) < vendor) or (s.fair and target < s.fair * 0.8) then
         return { kind = "low", target = target, text = string.format(L["The lowest is %s now: far under its fair price (or the vendor's). Rather wait for the cheap lots to go, or let yours run out."], FT.Money(target, "short")) }
     end
-    local r, left = s.sales, O.SecondsLeft(a)
-    if c.sure and r and r.hours >= 3 and left then
+    local r, left = FT.An.Sells(s), O.SecondsLeft(a)
+    if c.sure and r and (r.tsm or r.hours >= 3) and left then
         local willSell = r.perDay * left / 86400
         local ahead = string.format(L["%s cheaper than yours"], FT.Num(c.ahead))
         if willSell >= c.ahead + a.qty then

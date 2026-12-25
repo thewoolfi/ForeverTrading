@@ -61,7 +61,7 @@ function Q.Plan()
             local makes = crafts * r.outputQty
             local row = { r = r, e = e, crafts = crafts, makes = makes, profit = e.profit and e.profit * crafts or nil,
                 revenue = e.revenue and e.revenue * crafts or nil }
-            local sales = e.stats and e.stats.sales
+            local sales = FT.An.Sells(e.stats)
             if sales and sales.perDay > 0 then row.days = makes / sales.perDay end
             rows[#rows + 1] = row
             totals.crafts = totals.crafts + crafts

@@ -306,11 +306,13 @@ function Sa.Prices(house, itemID)
     return out
 end
 
--- "~12 a day" (with a decimal under 10), for the pages
-function Sa.PerDayText(rate)
+-- "~12 a day" (with a decimal under 10), for the pages; TSM's figures (An.Sells) say whose they are
+-- (short: for a narrow place)
+function Sa.PerDayText(rate, short)
     if not rate then return nil end
     local v = rate.perDay
     local n = v >= 10 and FT.Num(math.floor(v + 0.5)) or string.format("%.1f", v)
+    if rate.tsm then return string.format(short and FT.L["TSM ~%s/day"] or FT.L["~%s a day (TSM)"], n) end
     return string.format(FT.L["~%s a day"], n)
 end
 
