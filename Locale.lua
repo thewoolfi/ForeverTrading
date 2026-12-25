@@ -748,6 +748,8 @@ ru["Fair price"] = "Справедливая"
 ru["Vendor pays"] = "Торговец даст"
 ru["Quantity"] = "Количество"
 ru["Max"] = "Макс"
+ru["All you have in your bags, for this item and every one you pick after it, until you click again: then they start with one. A quantity you type counts for that item only. Kept between sessions."] =
+    "Всё, что есть в сумках, — у этого предмета и у каждого следующего, пока не нажмёте ещё раз: тогда снова по одной штуке. Количество, введённое вручную, действует только для этого предмета. Выбор запоминается."
 ru["Price per unit"] = "Цена за штуку"
 ru["1%s under"] = "На 1%s дешевле"
 ru["A copper under the others' cheapest"] = "На 1 медь дешевле самого дешёвого чужого лота"

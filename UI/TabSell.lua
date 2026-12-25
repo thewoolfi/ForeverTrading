@@ -19,7 +19,8 @@ local hiddenChip
 local olist, oform, viewSeg, bagsHeader, ownHeader, ownButtons
 -- view: "bags" (post from your bags) or "owned" (your auctions); okey: the auction chosen
 -- showHidden: the items you never sell shown too (to bring one back)
-local state = { key = nil, search = "", auto = true, view = "bags", okey = nil, showHidden = false }
+-- max: the quantity follows all there is of the item, until you type one
+local state = { key = nil, search = "", auto = true, max = false, view = "bags", okey = nil, showHidden = false }
 local entries = {}
 -- the lists' orders by their columns (UI.Sorter): made with the page
 local bagsSort, ownSort
@@ -325,20 +326,25 @@ local function BuildForm(p)
     -- quantity
     Label(f, L["Quantity"], 16, -190)
     f.qty = UI.Input(f, 70, 24, "", function()
+        state.max = false -- typed: for this item only
         T.UpdateSummary()
     end)
     f.qty:SetNumeric(true)
+    -- a click into the box selects its number: the one typed takes its place (5 over 57 is 5, not 575)
+    f.qty:HookScript("OnEditFocusGained", function(self) self:HighlightText() end)
+    f.qty:HookScript("OnEditFocusLost", function(self) self:HighlightText(0, 0) end)
     f.qty:SetPoint("TOPLEFT", 170, -185)
     f.qtyOf = UI.Text(f, 11, "dim")
     f.qtyOf:SetPoint("LEFT", f.qty, "RIGHT", 8, 0)
+    -- a switch, remembered: lit, the box holds all there is of this item and of every one picked after it
     f.max = UI.Button(f, L["Max"], 10, 22, "default", function()
-        local e = Current()
-        if e then
-            f.qty:SetValue(tostring(T.MaxQty(e)))
-            T.UpdateSummary()
-        end
+        state.max = not state.max
+        FT.S.sellMax = state.max
+        if not state.max then f.qty:SetValue("1") end
+        T.UpdateSummary()
     end)
     f.max:FitText(20)
+    f.max:SetTip(L["Max"], L["All you have in your bags, for this item and every one you pick after it, until you click again: then they start with one. A quantity you type counts for that item only. Kept between sessions."])
     f.max:SetPoint("LEFT", f.qtyOf, "RIGHT", 10, 0)
 
     -- price per unit
@@ -626,6 +632,7 @@ function T.ShowForm(keep)
     f.max:SetShown(max > 1)
     if not keep then
         state.auto = true
+        state.max = FT.S.sellMax
         f.qty:SetValue("1")
         f.dur:SetValue(FT.S.sellDuration or 2)
         T.SetPrice(nil)
@@ -646,8 +653,12 @@ function T.UpdateSummary()
     if not (f and e) then return end
     local max = T.MaxQty(e)
     local typed = tonumber(f.qty:GetText()) or 0
-    -- more than there is: the box shows the most (not while you type)
-    if typed > max and not f.qty:HasFocus() then f.qty:SetValue(tostring(max)) end
+    -- Max on: the box follows all there is; more than there is: it shows the most (not while you type)
+    if (state.max and typed ~= max) or (typed > max and not f.qty:HasFocus()) then
+        f.qty:SetValue(tostring(max))
+        typed = max
+    end
+    f.max:SetActive(state.max)
     local qty = math.min(typed, max)
     local unit = f.price:GetValue()
     local dur = f.dur.value or FT.S.sellDuration or 2

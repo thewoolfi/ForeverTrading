@@ -166,6 +166,7 @@ FT.DEFAULTS = {
     ahButton = true,
     replaceAH = false,      -- talking to an auctioneer opens ForeverTrading in place of the game's window
     sellDuration = 2,       -- posting: 1 short, 2 medium, 3 long (WoW Forever: 2, 8, 24 hours)
+    sellMax = false,        -- posting: an item picked starts with all you have of it (the Max button), else with one
     dockAH = true,
     chartTF = "1D",
     showMA = false,
