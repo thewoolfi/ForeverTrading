@@ -118,14 +118,18 @@ function UI.CountText(s, key)
     return text
 end
 
--- what to know first, before the item's name line: a price jump or a fast fall, a fall since the last check,
--- a flooded market, more sellers than usual
+-- what to know first, before the item's name line: a price jump or a fast fall, a cheap lot that isn't the price,
+-- a fall since the last check, a flooded market, more sellers than usual
 function UI.RiskHead(s)
     local head = {}
     if s.spike then
         head[#head + 1] = FT.C("accent", string.format(L["price jump (buyout?): fair ~%s"], FT.Money(s.fair, "short")))
     elseif s.falling then
         head[#head + 1] = FT.C("down", string.format(L["falling fast: %s, fair ~%s"], FT.Pct(s.price / s.fair - 1, true), FT.Money(s.fair, "short")))
+    end
+    if s.low then
+        head[#head + 1] = FT.C("accent", string.format(s.doubt and L["suddenly from %s: not counted until checked"]
+            or L["a cheap lot at %s: not counted"], FT.Money(s.low, "short")))
     end
     for _, note in ipairs(FT.An.RiskNotes(s)) do head[#head + 1] = FT.C("down", note) end
     return head

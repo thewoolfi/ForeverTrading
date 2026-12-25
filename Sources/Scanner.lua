@@ -136,7 +136,7 @@ function S.Ingest(acc, t, source, done)
         FT.Hist.SetBook(itemID, { t = t, levels = ladder, auctions = it.auctions, qty = it.qty,
             sellers = it.sellerCount, source = source, partial = it.partial })
         FT.Hist.Observe(itemID, ladder[1][1], it.qty, it.auctions, t, source,
-            (not it.partial and it.sellerCount > 0) and it.sellerCount or nil)
+            (not it.partial and it.sellerCount > 0) and it.sellerCount or nil, ladder)
         if it.rows then FT.Sales.Observe(itemID, it.rows, t, it.partial, "full") end
     end, function()
         if done then done(items) end
@@ -438,7 +438,7 @@ local function SaveItem(itemID, it, n, full, source)
     FT.Hist.SetBook(itemID, { t = t, levels = ladder, auctions = it.auctions, qty = it.qty, sellers = it.sellerCount,
         source = source, partial = it.partial, own = it.own })
     FT.Hist.Observe(itemID, ladder[1][1], it.qty, (not it.partial) and it.auctions or nil, t, source,
-        (not it.partial and it.sellerCount > 0) and it.sellerCount or nil)
+        (not it.partial and it.sellerCount > 0) and it.sellerCount or nil, ladder)
     if it.rows then FT.Sales.Observe(itemID, it.rows, t, it.partial, "search") end
     return true
 end
@@ -470,7 +470,7 @@ local function Clean()
         S.timeoutTimer = nil
     end
     S.mode, S.phase, S.waiting, S.current, S.wantMore, S.asked = nil, nil, false, nil, false, false
-    S.sum, S.deep = nil, false
+    S.sum, S.deep, S.checking = nil, false, false
     FT.scanning = false
 end
 
@@ -485,6 +485,7 @@ function S.Stop(why, quiet)
     S.chainMine = false
     if not S.mode then return end
     local mode = S.mode
+    quiet = quiet or S.checking
     Clean()
     if not quiet then FT.Print(L[STOP_TEXT[why] or STOP_TEXT.user]) end
     FT.Fire("FT_SCAN_FAILED", mode)
@@ -868,7 +869,7 @@ local function Step()
         return
     end
     if not S.queue[S.idx] then
-        return Finish("mine", string.format(L["My items scanned: %d."], #S.queue))
+        return Finish("mine", not S.checking and string.format(L["My items scanned: %d."], #S.queue) or nil)
     end
     Send()
 end
@@ -926,6 +927,22 @@ function S.StartMine(quiet, ids)
     FT.Fire("FT_SCAN_START", "mine")
     return true
 end
+
+-- After a full scan (ours or Auctionator's): prices suddenly far under the usual ones may be a lot or two - its list
+-- doesn't tell how many there are at them. The order books of those that matter to you are read at once, quietly.
+local MAX_CHECK = 40
+function S.CheckDoubted()
+    if S.mode or FT.atrScanning or not FT.S.liveRefresh or S.AHBusy() or not NeedAH(true) then return false end
+    local ids = FT.Hist.Doubted()
+    while #ids > MAX_CHECK do table.remove(ids) end
+    if #ids == 0 or not S.StartMine(true, ids) then return false end
+    S.checking = true
+    return true
+end
+
+FT.On("FT_SCAN_DONE", function(mode)
+    if mode == "full" or mode == "auctionator" then C_Timer.After(1, S.CheckDoubted) end
+end)
 
 ---------------------------------------------------------------------------
 -- Live: the item you have open, searched again every few seconds while the auction house is open (on the
