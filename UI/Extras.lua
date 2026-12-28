@@ -353,7 +353,7 @@ local function HouseLine(p)
     local low
     if p.low then
         local age = AgeShort(p.t)
-        low = FT.Money(p.low, "short") .. (age and FT.C("dim", " (" .. age .. ")") or "")
+        low = FT.LotMoney(p.low) .. (age and FT.C("dim", " (" .. age .. ")") or "")
     else
         low = FT.C("dim", "—")
     end
@@ -380,7 +380,7 @@ local function AddLines(tt, itemID, link)
         local anyLine
         if (FT.Var and FT.Var.Is(key)) or not known then
             local p, _, _, _, gone = FT.Price(itemID)
-            if p and not gone then anyLine = string.format(L["Any version: from %s"], FT.Money(p, "short")) end
+            if p and not gone then anyLine = string.format(L["Any version: from %s"], FT.LotMoney(p)) end
         end
         if not known then
             tt:AddDoubleLine(TITLE, FT.C("dim", L["this version not seen yet"]))
@@ -402,7 +402,7 @@ local function AddLines(tt, itemID, link)
             end
             return
         end
-        local right = s.price and (FT.Money(s.price, "short") .. "  " .. FT.Pct(s.ch1)) or ""
+        local right = s.price and (FT.LotMoney(s.price) .. "  " .. FT.Pct(s.ch1)) or ""
         tt:AddDoubleLine(TITLE, right)
         if any then
             for i, house in ipairs({ "faction", "neutral" }) do
@@ -948,9 +948,10 @@ local function Restack()
     end
 end
 
+local TOAST_W, TOAST_H = 360, 56
 local function NewToast()
     local t = CreateFrame("Button", nil, UIParent)
-    t:SetSize(360, 56)
+    t:SetSize(TOAST_W, TOAST_H)
     t:SetFrameStrata("FULLSCREEN_DIALOG")
     UI.Fill(t, "bg1")
     UI.Border(t, "line")
@@ -961,11 +962,13 @@ local function NewToast()
     t.icon = UI.Icon(t, 34)
     t.icon:SetPoint("LEFT", 14, 0)
     t.title = UI.Text(t, 11, "accent")
-    t.title:SetPoint("TOPLEFT", t.icon, "TOPRIGHT", 10, 0)
+    t.title:SetPoint("TOPLEFT", 58, -11)
     t.title:SetText(L["Price alert"])
     t.text = UI.Text(t, 12, "text")
     t.text:SetPoint("TOPLEFT", t.title, "BOTTOMLEFT", 0, -4)
-    t.text:SetPoint("RIGHT", t, "RIGHT", -12, 0)
+    t.text:SetWidth(TOAST_W - 58 - 12)
+    t.text:SetWordWrap(true) -- (what doesn't fit one line: in two or three, the toast as high as they need)
+    t.text:SetMaxLines(3)
     t:SetScript("OnClick", function(self)
         if self.itemID then FT.OpenItem(self.itemID) end
         self:Hide()
@@ -1010,6 +1013,7 @@ function FT.Toast(itemID, text)
     t.itemID = itemID
     t.icon:SetItem(itemID)
     t.text:SetText(FT.ItemText(itemID, 30) .. " " .. text)
+    t:SetHeight(math.max(TOAST_H, 11 + math.ceil(t.title:GetStringHeight()) + 4 + math.ceil(t.text:GetStringHeight()) + 9))
     t.age = 0
     t:SetAlpha(1)
     t:Show()
@@ -1116,26 +1120,10 @@ end
 -- info: the slot's item (the game's container item info); bag, slot: where it is (gear: its version told by the game)
 local function SetMark(button, info, bag, slot)
     local kind
-    if MarksOn() and type(info) == "table" and type(info.itemID) == "number" and not info.isBound then
-        -- gear by its version ("of the Monkey": Variants.lua) - a version not seen on the auction house yet: no mark
-        local key, known = info.itemID, true
-        if FT.Var and type(info.hyperlink) == "string" and FT.Var.Equipment(info.itemID) then
-            if FT.Var.Nameless(info.hyperlink) then
-                -- still being loaded: marked when its name has come
-                FT.RequestItem(info.itemID)
-                Marks.waiting = true
-            end
-            if bag and slot then
-                key, known = FT.Var.ForSlot(bag, slot, info.itemID, info.hyperlink)
-            else
-                key, known = FT.Var.FromLink(info.hyperlink)
-            end
-        end
-        -- an item you never sell (FT.IsHidden): no mark
-        if known and key and not (FT.IsHidden and FT.IsHidden(info.itemID)) then
-            local ok, signal = pcall(FT.An.HoldingSignal, key)
-            if ok and Marks.RING[signal] then kind = signal end
-        end
+    if MarksOn() then
+        local signal, _, loading = FT.SlotSignal(bag, slot, info)
+        if signal and Marks.RING[signal] then kind = signal end
+        if loading then Marks.waiting = true end -- (marked when its name has come)
     end
     local m = marks[button]
     if not kind then
@@ -1300,6 +1288,38 @@ function Marks.Hook()
     end
 end
 
+-- Bagnon's windows in place of the game's, and Bagnonium's: the same code by another name (issue #11, kernelplv). A slot of theirs
+-- is drawn by its Update whenever something else may be in it. Their buttons get a copy of their methods when they are made, as
+-- the player enters the world: followed before that, badges on or off.
+-- Your own bank seen from afar is what they remember of it, without what is bound: that the addon remembers itself. Another
+-- character's things have no badge: they can't be sold from here.
+local theirs = setmetatable({}, { __mode = "k" }) -- their slots drawn so far
+local followed = {}
+local function MarkTheirs(button)
+    local info, bag, slot = button.info, button:GetBag(), button:GetID()
+    if button:IsCached() then
+        local inv, id = FT.db.inv[FT.charKey] or {}, type(info) == "table" and info.itemID
+        local free = (inv.bank or {})[id] and not (inv.bankBound or {})[id]
+        if button:GetOwner().offline or not free or type(info.hyperlink) ~= "string" then info = nil end
+        bag, slot = nil, nil
+    end
+    SetMark(button, info, bag, slot)
+end
+
+FT.On("ADDON_LOADED", function() -- (theirs before ours or after)
+    for _, name in ipairs({ "Bagnon", "Bagnonium" }) do
+        local addon = _G[name]
+        local item = type(addon) == "table" and addon.ContainerItem
+        if type(item) == "table" and type(item.Update) == "function" and hooksecurefunc and not followed[item] then
+            followed[item] = true
+            hooksecurefunc(item, "Update", function(self)
+                theirs[self] = true
+                if MarksOn() then pcall(MarkTheirs, self) end
+            end)
+        end
+    end
+end)
+
 -- everything shown again: the setting switched, prices or settings changed
 function Marks.Refresh()
     if not MarksOn() then
@@ -1309,6 +1329,7 @@ function Marks.Refresh()
     Marks.Hook()
     for _, container in ipairs(Marks.Containers()) do pcall(Marks.RefreshContainer, container) end
     Marks.RefreshBank()
+    for button in pairs(theirs) do if button:IsVisible() then pcall(MarkTheirs, button) end end
 end
 
 -- new prices or signals: once they settle (a scan saves thousands of prices in a few frames)
@@ -1375,7 +1396,8 @@ end
 
 function FT.DebugReport()
     FT.Print("side " .. tostring(FT.sideKey) .. ", house " .. tostring(FT.house) .. " (" .. tostring(FT.houseKey)
-        .. "), cut " .. string.format("%.1f%%", FT.Cut() * 100) .. ", char " .. tostring(FT.charKey))
+        .. "), cut " .. string.format("%.1f%%", FT.Cut() * 100) .. ", char " .. tostring(FT.charKey) .. ", the game calls the realm \""
+        .. tostring(GetRealmName and GetRealmName()) .. "\", region " .. tostring(GetCurrentRegion and GetCurrentRegion()))
     FT.CutReport()
     FT.Print("Auctionator " .. tostring(FT.Atr.Loaded()) .. ", days " .. tostring(FT.Atr.HistoryDays()))
     FT.Print("Mastercraft " .. tostring(FT.MC.Loaded()) .. ", last scan " .. tostring(FT.MC.LastScan()))
@@ -1399,6 +1421,8 @@ function FT.DebugReport()
     FT.Print("by profession: " .. table.concat(parts, ", "))
     local items, size = FT.Hist.Footprint()
     FT.Print("history items " .. items .. ", saved " .. size .. " chars, font " .. tostring(UI.FONT))
+    local lo = FT.db.perfLogout or {}
+    FT.Print(string.format("saved file at the last logout: %s of %d values, weighed in %.0f ms", tostring(lo.weight), FT.Hist.MOST, lo.weighMs or 0))
     for i = math.max(1, #(FT.db.fontLog or {}) - 2), #(FT.db.fontLog or {}) do FT.Print("font, " .. FT.db.fontLog[i]) end
     local rows = FT.Market.Rows()
     FT.Print("market rows " .. tostring(rows and #rows) .. (FT.Market.Building() and ", building" or "")

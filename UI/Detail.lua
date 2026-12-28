@@ -129,7 +129,7 @@ function UI.RiskHead(s)
     end
     if s.low then
         head[#head + 1] = FT.C("accent", string.format(s.doubt and L["suddenly from %s: not counted until checked"]
-            or L["a cheap lot at %s: not counted"], FT.Money(s.low, "short")))
+            or L["a cheap lot at %s: not counted"], FT.LotMoney(s.low)))
     end
     for _, note in ipairs(FT.An.RiskNotes(s)) do head[#head + 1] = FT.C("down", note) end
     return head

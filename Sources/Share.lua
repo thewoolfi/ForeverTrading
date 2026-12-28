@@ -101,6 +101,10 @@ end
 local function Ours(side)
     return side == FT.houseKey or side == Unnamed()
 end
+-- The side as each player's last question said it: he is answered in his own words. Up to 1.1.2027 one knows only those his
+-- own game gives, while the two kinds of us know both: in a guild with both we heard each other's offers, gave way to each
+-- other - and he got none he understood.
+local asked = {}
 
 ---------------------------------------------------------------------------
 -- The compact data (format "2"): numbers in printable characters with no separators. Of the 92 printable ones
@@ -591,13 +595,14 @@ local function OnAsk(channel, sender, side, haveWire, flags, maskText)
         FT.Debug("share:", Short(sender), "asks for another server or side:", side, "(ours:", tostring(FT.houseKey) .. ")")
         return
     end
+    asked[Short(sender)] = side
     local mine = FT.Hist.MarketTime()
     -- nothing to give: said in debug, and to the asker when they pressed Exchange
     local function No(why)
         FT.Debug("share:", Short(sender), "asks on", channel, "- ours:", FT.Ago(mine), "- not offered:", why)
         if flags ~= "m" then return end
         Soon(function()
-            Send(channel, "N", PROTO, SideText(), sender, why, mine > 0 and Enc(Wire(mine)) or "0")
+            Send(channel, "N", PROTO, side, sender, why, mine > 0 and Enc(Wire(mine)) or "0")
         end)
     end
     if not FT.S.shareSend then return No("off") end
@@ -616,7 +621,7 @@ local function OnAsk(channel, sender, side, haveWire, flags, maskText)
     if fresher then FT.Hist.EachSince(mine - WINDOW, function() n = n + 1 end) end
     if n == 0 and hist == 0 then return No("old") end
     FT.Debug("share:", Short(sender), "asks on", channel, "- offering", n, "prices of", FT.Ago(mine), "and", hist, "days of history")
-    offer = { channel = channel, t = mine, count = math.min(n, MAX_ITEMS), hist = hist }
+    offer = { channel = channel, side = side, t = mine, count = math.min(n, MAX_ITEMS), hist = hist }
     -- a short random wait: someone with fresher prices may speak first
     Soon(function()
         local o = offer
@@ -624,9 +629,9 @@ local function OnAsk(channel, sender, side, haveWire, flags, maskText)
         if o and not o.beaten and not out then
             local ok, code
             if o.hist > 0 then
-                ok, code = Send(o.channel, "O", PROTO, SideText(), Enc(Wire(o.t)), Enc(o.count), Enc(o.hist))
+                ok, code = Send(o.channel, "O", PROTO, o.side, Enc(Wire(o.t)), Enc(o.count), Enc(o.hist))
             else
-                ok, code = Send(o.channel, "O", PROTO, SideText(), Enc(Wire(o.t)), Enc(o.count))
+                ok, code = Send(o.channel, "O", PROTO, o.side, Enc(Wire(o.t)), Enc(o.count))
             end
             if not ok then FT.Debug("share: offer not sent:", tostring(code)) end
         end
@@ -713,7 +718,7 @@ local function SendStep()
     if o.i > #o.list then
         Send(o.channel, "E", Enc(o.seq), Enc(#o.list))
         StopSending()
-        if o.give then X.StartHistory(o.channel, o.lanes, o.give) end
+        if o.give then X.StartHistory(o.channel, o.lanes, o.give, o.side) end
         return
     end
     for lane = 1, o.lanes or 1 do
@@ -731,13 +736,13 @@ local function SendStep()
 end
 
 -- dense: the compact data (the asker reads it); prices: false - not wanted (no fresher than theirs: the history alone);
--- give: the days of history to send after them (nil: none)
-local function StartSending(channel, lanes, dense, prices, give)
+-- give: the days of history to send after them (nil: none); side: how the asker says it
+local function StartSending(channel, lanes, dense, prices, give, side)
     lanes = math.max(1, math.min(LANES, lanes or 1))
     if prices == false then
         if give and next(give) then
             lastStream[channel] = time()
-            X.StartHistory(channel, lanes, give)
+            X.StartHistory(channel, lanes, give, side)
         end
         return
     end
@@ -754,17 +759,17 @@ local function StartSending(channel, lanes, dense, prices, give)
     table.sort(list, function(a, b) return a[2] * math.max(1, a[3]) > b[2] * math.max(1, b[3]) end)
     while #list > MAX_ITEMS do table.remove(list) end
     lastStream[channel] = time()
-    local ok, code = Send(channel, dense and "C" or "B", PROTO, SideText(), Enc(Wire(mine)), Enc(#list), tostring(lanes))
+    local ok, code = Send(channel, dense and "C" or "B", PROTO, side, Enc(Wire(mine)), Enc(#list), tostring(lanes))
     FT.Debug("share: sending", #list, "prices on", channel, "-", lanes, "lanes", dense and "compact" or "",
         ok and "" or ("- not sent: " .. tostring(code)))
     if not ok then return end
-    out = { channel = channel, t = mine, list = list, i = 1, seq = 0, fails = 0, lanes = lanes, dense = dense, give = give }
+    out = { channel = channel, side = side, t = mine, list = list, i = 1, seq = 0, fails = 0, lanes = lanes, dense = dense, give = give }
     out.ticker = C_Timer.NewTicker(SEND_EVERY, SendStep)
 end
 
 -- picked: as many lanes as the asker takes (none said: 1.1.1, one), compact when it reads that (since 1.1.4); the
 -- days of history it lacks after the prices, or alone when it wants no prices (since 1.1.5; compact only)
-local function OnPick(channel, target, lanesText, formatText, maskText, wantText)
+local function OnPick(channel, sender, target, lanesText, formatText, maskText, wantText)
     if not IsMe(target) then return end
     if out or not FT.S.shareSend then return end
     if lastStream[channel] and time() - lastStream[channel] < STREAM_GAP then
@@ -774,7 +779,7 @@ local function OnPick(channel, target, lanesText, formatText, maskText, wantText
     local dense = formatText == FORMAT
     local give = dense and GiveDays(maskText) or nil
     if give and not next(give) then give = nil end
-    StartSending(channel, tonumber(lanesText) or 1, dense, wantText ~= "0", give)
+    StartSending(channel, tonumber(lanesText) or 1, dense, wantText ~= "0", give, asked[Short(sender)] or SideText())
 end
 
 ---------------------------------------------------------------------------
@@ -884,7 +889,7 @@ end
 
 -- the history of `give` (our days the asker lacks) to `channel`: the items found first (a little each frame), then
 -- "H" and the data
-function X.StartHistory(channel, lanes, give)
+function X.StartHistory(channel, lanes, give, side)
     local h = { kind = "history", channel = channel, lanes = lanes, give = give, i = 1, seq = 0, fails = 0, items = 0 }
     out = h
     local newest = FT.Day() - 1
@@ -916,7 +921,7 @@ function X.StartHistory(channel, lanes, give)
             if give[newest - k] then mask = mask + 2 ^ k end
         end
         h.base = newest
-        local ok, code = Send(channel, "H", PROTO, SideText(), Enc(Wire(FT.DayStart(newest) + 43200)), Enc(mask), Enc(#found),
+        local ok, code = Send(channel, "H", PROTO, side, Enc(Wire(FT.DayStart(newest) + 43200)), Enc(mask), Enc(#found),
             tostring(lanes))
         FT.Debug("share: sending the history of", #found, "items on", channel, ok and "" or ("- not sent: " .. tostring(code)))
         if not ok then
@@ -1250,7 +1255,7 @@ FT.On("CHAT_MSG_ADDON", function(prefix, text, channel, sender)
     elseif kind == "N" then
         OnNo(channel, sender, b, c, d, e)
     elseif kind == "P" then
-        OnPick(channel, b, d, e, f, g)
+        OnPick(channel, sender, b, d, e, f, g)
     elseif kind == "B" or kind == "C" then
         OnBegin(channel, sender, b, c, d, kind == "C")
     elseif kind == "H" then

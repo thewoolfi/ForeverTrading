@@ -17,6 +17,35 @@ end
 -- start, after the files are read (a table made with them would keep the English)
 local function News()
     local list = {
+        ["v1.1.2027.1"] = {
+            { L["BUY goes by the usual price"], L["Signals and the item's page: cheap is told against the median of the last days, so after a day or two at a jump the usual price no longer looks like a dip. Cheap because far more is listed than usual gives WATCH: the price may fall further. RSI gives no signal any more - one odd day stayed in it for two weeks -, it is still on the item's page and in the tooltip."]
+                .. Thanks("Dragoy (git)"),
+                function() FT.Show("signals"); FT.Tabs.signals.SetView("signals") end },
+            { L["One cheap lot isn't the price"], L["A piece or two put up for next to nothing no longer make the price, the chart, the signals and the crafts (Settings > Signals: how many). When a scan finds an item of yours far cheaper all at once, its order book is read first. A price alert can wait for a quantity: below 12s, at least 100 pieces."]
+                .. Thanks("Dragoy, nabokov93 (git)"),
+                function() FT.Show("market") end },
+            { L["Max is remembered"], L["Selling: Max is a switch now - lit, the quantity is all you have in your bags, for this item and every one you pick after it, until you click it again. A quantity you type counts for that item only."]
+                .. Thanks("Dragoy (git)"),
+                function() FT.Show("sell"); FT.Tabs.sell.SetView("bags") end },
+            { L["Lots' prices to the copper"], L["Order books, Selling, My auctions, undercut messages and tooltips show a lot's price whole: 12g 34s 56c. From 1 gold on the copper was left out, and lots a copper apart looked alike. Settings > Prices turns it off."]
+                .. Thanks("MeyJase (git)"),
+                function() FT.Show("sell"); FT.Tabs.sell.SetView("bags") end },
+            { L["Guard against selling far too cheap"], L["Settings > Prices, off by default. One piece put up for next to nothing no longer sets your price: lots far under an item's usual price, or under what a vendor pays, are passed over when Selling fills in the price. When most of what is listed is that cheap, the price is left to you. A price that low is posted only by Shift+click."]
+                .. Thanks("kernelplv, nabokov93 (git)"),
+                function() FT.Show("settings") end },
+            { L["Buying: no dearer than the price you click"], L["Click a price in the order book: all there is up to it is bought, and nothing dearer. If somebody took some of them first, ForeverTrading says how many are left, and the next click buys those. The limit stands above the buy box, the cross takes it off. Settings > Prices: a click can leave the quantity you typed."]
+                .. Thanks("kernelplv (git)"),
+                function() FT.Show("market") end },
+            { L["Buttons at the bank, signals in Bagnon"], L["\"Similar to the bank\", in the bank's window, puts in everything from your bags that the bank already has some of. Two more (Settings > General switches them on) put in everything that says HOLD and take out everything that says SELL. Bagnon's and Bagnonium's windows have the buttons now too, and the badges with an item's signal on their slots."]
+                .. Thanks("kernelplv (git)"),
+                function() FT.Show("settings") end },
+            { L["What sells, by TradeSkillMaster"], L["When TradeSkillMaster is on (Settings > Sources): until ForeverTrading has seen enough of an item's sales itself, TSM's figures of your region stand in - in the queue's days to sell, the risks, reselling and the advice in My auctions. A price far above what buyers pay on average is noted on the Craft and the Selling page."]
+                .. Thanks("Dragoy (git)"),
+                function() FT.Show("settings") end },
+            { L["Your data"], L["To some players the game gives no realm name: their data of every server lay together, and the price exchange heard only others like them. Now the server is told by its region and kind, and what was saved moves there at the first login. And the saved file no longer grows too big for the game to load: only the item versions that matter to you are kept, and it is weighed at every logout."]
+                .. Thanks("Dragoy (git)"),
+                nil },
+        },
         ["v1.1.2027"] = {
             { L["Styles for the holidays"], L["Settings > General > Style: By season, the default now in place of Dark - on the days of a holiday in the game's calendar (Winter Veil, Lunar Festival, Noblegarden, Hallow's End, the Darkmoon Faire and others) the windows take its colours and a garland, on the other days they are dark. Any style can be chosen for good."],
                 function() FT.Show("settings") end },
@@ -160,7 +189,7 @@ local function News()
 end
 
 -- a hotfix: what's new is that of the version it fixes, then its own lines (seen already with that version: not shown
--- again by itself)
+-- again by itself). Not every fourth number is one: 1.1.2027.1 has news of its own
 local HOTFIX_OF = { ["v1.1.3"] = "v1.1.2", ["v1.1.7.1"] = "v1.1.7" }
 local function ListFor(v)
     local all, list = News(), {}

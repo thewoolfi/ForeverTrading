@@ -253,6 +253,11 @@ function UI.SetFont(fs, size)
     fs:SetFont(UI.FONT, UI.TextSize(size), "")
 end
 
+-- how wide a line of text is, however little room it has
+function UI.WidthOf(fs)
+    return fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth() or fs:GetStringWidth() or 0
+end
+
 -- a line of text that has to fit a width: its letters smaller, one by one, until it does (down to `least`, 8 when not
 -- said) - the game's font is wider, the bigger text sizes are too; called again when the text or the room changes.
 -- whole: only when all of it fits then - a sentence too long for that stays as big as it is, cut short
@@ -264,7 +269,7 @@ function UI.Fit(fs, width, least, whole)
         fitted[fs] = n
     end
     local function Fits()
-        return (fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth() or fs:GetStringWidth() or 0) <= width
+        return UI.WidthOf(fs) <= width
     end
     Size(full)
     for n = full - 1, least or 8, -1 do
@@ -272,6 +277,14 @@ function UI.Fit(fs, width, least, whole)
         Size(n)
     end
     if whole and not Fits() then Size(full) end
+end
+
+-- a text in letters `less` units smaller than its own (0: its own again), whatever room it has
+function UI.Smaller(fs, less)
+    local full = UI.TextSize(texts[fs] or 12)
+    local n = math.max(8, full - less)
+    if (fitted[fs] or full) ~= n then fs:SetFont(UI.FONT, n, "") end
+    fitted[fs] = n
 end
 
 -- the same for a few texts beside each other, in letters of one size: smaller until none takes more than `lines` in `width`

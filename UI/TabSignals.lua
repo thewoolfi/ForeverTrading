@@ -122,9 +122,9 @@ local function Collect()
             local yours = math.ceil(a.unit)
             sell[#sell + 1] = { id = a.itemID, auction = a.auctionID, signal = "UNDERCUT",
                 strength = (advice and advice.kind == "repost") and 3 or 2,
-                reason = string.format(L["yours %s, now %s"], FT.Money(yours, "short"), FT.Money(low, "short"))
+                reason = string.format(L["yours %s, now %s"], FT.LotMoney(yours), FT.LotMoney(low))
                     .. (advice and ("  ||  " .. FT.C(advice.kind == "repost" and "down" or "text", ADVICE[advice.kind])) or ""),
-                value = FT.C("down", "-" .. FT.Money(yours - low, "short")), sortV = 1e15 + yours * a.qty,
+                value = FT.C("down", "-" .. FT.LotMoney(yours - low)), sortV = 1e15 + yours * a.qty,
                 tip = advice and advice.text }
         end
     end
@@ -623,7 +623,7 @@ function T.Refresh()
         T.RefreshDeals()
         return
     end
-    T.rules:SetText(string.format(L["Sell: %d%% above the %d-day average or RSI 70+.  Buy: %d%% below the median and not flooded, or RSI 30-.  Craft: profit from %s and margin from %d%%."],
+    T.rules:SetText(string.format(L["Sell: %d%% above the %d-day average.  Buy: %d%% below the median and not flooded.  Craft: profit from %s and margin from %d%%."],
         FT.S.sellAbove, FT.S.avgDays, FT.S.buyBelow, FT.Money(FT.S.minProfit, "short"), FT.S.minMargin))
     local sell, craft, buy, hold, tooEarly, risky, junk = Collect()
     -- selling and buying compare today with the days before: without them, say so

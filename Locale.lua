@@ -96,6 +96,7 @@ ru["open / close"] = "открыть / закрыть"
 ru["Not enough price history yet"] = "Пока мало истории цен"
 ru["%s above the %d-day average"] = "%s выше средней за %d дн."
 ru["%s below the %d-day average"] = "%s ниже средней за %d дн."
+ru["%s above the %d-day median"] = "%s выше медианы за %d дн."
 ru["%s below the %d-day median"] = "%s ниже медианы за %d дн."
 ru["Cheap, but flooded: %s listed, usually ~%s - it may fall further"] = "Дёшево, но завал: выставлено %s, обычно ~%s — цена может упасть ещё"
 ru["%s below the %d-day average: wait"] = "%s ниже средней за %d дн. — лучше подождать"
@@ -106,9 +107,8 @@ ru["A vendor pays %s, the auction house would bring %s after its cut"] = "Тор
 ru["A vendor pays %s at once, the auction house hardly more: %s after its cut"] = "Торговец даст %s сразу, аукцион — почти столько же: %s за вычетом комиссии"
 ru["Now a vendor pays more (%s): better wait for its usual ~%s"] = "Сейчас больше даст торговец (%s): лучше дождаться обычной цены ~%s"
 ru["Returns in a row: %d - the deposits eat the gain over a vendor"] = "Возвратов подряд: %d — залоги съедают выгоду перед торговцем"
-ru["RSI %d: overbought"] = "RSI %d: перекуплен"
-ru["RSI %d: oversold"] = "RSI %d: перепродан"
 ru["Price near its average"] = "Цена около средней"
+ru["Near its usual price"] = "Цена около обычной"
 
 -- craft
 ru["No price for %s"] = "Нет цены: %s"
@@ -169,7 +169,12 @@ ru["Type a quantity"] = "Введите количество"
 ru["No price"] = "Нет цены"
 ru["by the lowest price (no listings known)"] = "по минимальной цене (лоты неизвестны)"
 ru["avg %s each"] = "в среднем %s за шт"
-ru["not that many listed"] = "столько не выставлено"
+ru["only %s pcs"] = "только %s шт."
+ru["Only your own lots"] = "Только ваши лоты"
+ru["None that cheap right now"] = "Так дёшево сейчас нет"
+ru["No dearer than %s each"] = "Не дороже %s за шт."
+ru["At any price"] = "По любой цене"
+ru["Takes the limit off: the cheapest that many, whatever they cost."] = "Снять ограничение: самые дешёвые в этом количестве, сколько бы они ни стоили."
 
 -- main window
 ru["Scanning..."] = "Сканирование..."
@@ -311,8 +316,8 @@ ru["Nothing you own is priced high right now."] = "Сейчас ничего и�
 ru["No recipe clears your profit and margin thresholds right now."] = "Сейчас ни один рецепт не проходит ваши пороги прибыли и маржи."
 ru["None of your materials is on a dip."] = "Ни один из ваших материалов сейчас не на просадке."
 ru["Nothing to worry about."] = "Поводов для беспокойства нет."
-ru["Sell: %d%% above the %d-day average or RSI 70+.  Buy: %d%% below the median and not flooded, or RSI 30-.  Craft: profit from %s and margin from %d%%."] =
-    "Продажа: на %d%% выше средней за %d дн. или RSI 70+.  Закупка: на %d%% ниже медианы и без завала или RSI 30-.  Крафт: прибыль от %s и маржа от %d%%."
+ru["Sell: %d%% above the %d-day average.  Buy: %d%% below the median and not flooded.  Craft: profit from %s and margin from %d%%."] =
+    "Продажа: на %d%% выше средней за %d дн.  Закупка: на %d%% ниже медианы и без завала.  Крафт: прибыль от %s и маржа от %d%%."
 
 -- portfolio page
 ru["Bags, banks and mailboxes of your characters on this server, at auction house prices"] =
@@ -350,7 +355,7 @@ ru["Opens ForeverTrading next to the auction house window."] = "Открывае
 ru["Lines in item tooltips"] = "Строки в подсказках предметов"
 ru["Price change, RSI, the signal and the craft profit of the item."] = "Изменение цены, RSI, сигнал и прибыль крафта предмета."
 ru["Signals on items in bags and bank"] = "Сигналы на предметах в сумках и банке"
-ru["A small round badge in the corner of each item in your bags and bank that can go to the auction house: the Selling page's signal. A gold coin on green - sell (the price is high now), a pause sign on amber - hold (the price is low: better wait), a silver coin on grey - fair (near its average), a copper coin on red - to a vendor (the auction house brings no more, or it keeps coming back unsold). No badge on bound items, nor while an item's price history is too short."] = "Маленький круглый значок в углу каждого предмета в сумках и банке, который можно выставить на аукцион: сигнал со страницы «Продажа». Золотая монета на зелёном — продавать (цена сейчас высокая), пауза на янтарном — держать (цена низкая: лучше подождать), серебряная монета на сером — норма (около средней), медная на красном — торговцу (аукцион даст не больше, или предмет раз за разом возвращается непроданным). На привязанных предметах и пока история цен предмета слишком короткая, значка нет."
+ru["A small round badge in the corner of each item in your bags and bank that can go to the auction house: the Selling page's signal. A gold coin on green - sell (the price is high now), a pause sign on amber - hold (the price is low: better wait), a silver coin on grey - fair (near its average), a copper coin on red - to a vendor (the auction house brings no more, or it keeps coming back unsold). No badge on bound items, nor while an item's price history is too short. Bagnon's windows have them too."] = "Маленький круглый значок в углу каждого предмета в сумках и банке, который можно выставить на аукцион: сигнал со страницы «Продажа». Золотая монета на зелёном — продавать (цена сейчас высокая), пауза на янтарном — держать (цена низкая: лучше подождать), серебряная монета на сером — норма (около средней), медная на красном — торговцу (аукцион даст не больше, или предмет раз за разом возвращается непроданным). На привязанных предметах и пока история цен предмета слишком короткая, значка нет. В окнах Bagnon значки тоже есть."
 ru["Prices"] = "Цены"
 ru["Count materials you can craft cheaper at their craft cost"] = "Считать материалы по себестоимости, если скрафтить дешевле"
 ru["Bars from ore, cloth bolts from cloth...: when one of your characters knows the recipe and it costs less than buying."] =
@@ -373,6 +378,8 @@ ru["Reload UI"] = "Перезагрузить UI"
 ru["Language and ticker changes need a reload."] = "Смена языка и бегущей строки требует перезагрузки."
 ru["About"] = "О аддоне"
 ru["%d items, about %s KB saved"] = "%d предметов, около %s КБ данных"
+ru["The saved history had grown nearly too big for the game to load: the oldest of what doesn't matter to you was removed. Your recipes' items, the watchlist and what you own keep theirs."] =
+    "История цен выросла почти до предела, который игра может загрузить: самое старое из не важного для вас удалено. У предметов ваших рецептов, избранного и всего, что у вас есть, история осталась."
 ru["Remove"] = "Убрать"
 ru["Remove items long gone"] = "Убрать давно не виденные"
 ru["Not seen for %d+ days: %s items"] = "Не было на аукционе %d+ дней: %s предм."
@@ -517,6 +524,32 @@ ru["Largest"] = "Самый крупный"
 ru["The letters alone; the window and everything in it: Window scale. Takes effect after a reload."] =
     "Меняются только буквы; окно со всем, что в нём, — «Масштаб окна». Применяется после перезагрузки интерфейса."
 ru["The new text size shows after the interface reloads. Reload now?"] = "Новый размер текста появится после перезагрузки интерфейса. Перезагрузить сейчас?"
+-- v1.1.2027.1: What's new
+ru["BUY goes by the usual price"] = "«ПОКУПАТЬ» — по обычной цене"
+ru["Max is remembered"] = "«Макс» запоминается"
+ru["Selling: Max is a switch now - lit, the quantity is all you have in your bags, for this item and every one you pick after it, until you click it again. A quantity you type counts for that item only."] =
+    "«Продажа»: «Макс» теперь переключатель. Пока он горит, количество — всё, что есть в сумках: у этого предмета и у каждого следующего, пока не нажмёте ещё раз. Число, введённое вручную, действует только для этого предмета."
+ru["Order books, Selling, My auctions, undercut messages and tooltips show a lot's price whole: 12g 34s 56c. From 1 gold on the copper was left out, and lots a copper apart looked alike. Settings > Prices turns it off."] =
+    "Стаканы, «Продажа», «Мои лоты», сообщения «Вас перебили» и подсказки показывают цену лота целиком: 12з 34с 56м. Раньше от 1 золота медь пропадала, и лоты с разницей в одну медь выглядели одинаково. Выключить можно в «Настройки > Цены»."
+ru["Signals and the item's page: cheap is told against the median of the last days, so after a day or two at a jump the usual price no longer looks like a dip. Cheap because far more is listed than usual gives WATCH: the price may fall further. RSI gives no signal any more - one odd day stayed in it for two weeks -, it is still on the item's page and in the tooltip."] =
+    "«Сигналы» и страница предмета: дёшево ли сейчас, аддон судит по медиане последних дней, поэтому после одного-двух дней скачка обычная цена больше не выглядит просадкой. Если лотов намного больше обычного, будет «СЛЕДИТЬ»: цена может упасть ещё. RSI сигналов больше не даёт: один странный день портил его на две недели. Он остался на странице предмета и в подсказке."
+ru["Buttons at the bank, signals in Bagnon"] = "Кнопки в банке, сигналы в Bagnon"
+ru["\"Similar to the bank\", in the bank's window, puts in everything from your bags that the bank already has some of. Two more (Settings > General switches them on) put in everything that says HOLD and take out everything that says SELL. Bagnon's and Bagnonium's windows have the buttons now too, and the badges with an item's signal on their slots."] =
+    "«Похожее в банк» в окне банка убирает из сумок всё, что в банке уже есть. Ещё две кнопки (включаются в «Настройки > Общие») убирают в банк всё с сигналом «ДЕРЖАТЬ» и забирают из него всё с сигналом «ПРОДАВАТЬ». В окнах Bagnon и Bagnonium теперь есть и эти кнопки, и значки сигналов на предметах."
+ru["One cheap lot isn't the price"] = "Один дешёвый лот — не цена"
+ru["A piece or two put up for next to nothing no longer make the price, the chart, the signals and the crafts (Settings > Signals: how many). When a scan finds an item of yours far cheaper all at once, its order book is read first. A price alert can wait for a quantity: below 12s, at least 100 pieces."] =
+    "Одна-две штуки за бесценок больше не сбивают цену, график, сигналы и крафт (сколько именно — «Настройки > Сигналы»). Если скан нашёл ваш предмет вдруг намного дешевле, аддон сначала прочитает его стакан. Ценовой алерт может ждать количество: ниже 12с, не меньше 100 шт."
+ru["Your data"] = "Ваши данные"
+ru["To some players the game gives no realm name: their data of every server lay together, and the price exchange heard only others like them. Now the server is told by its region and kind, and what was saved moves there at the first login. And the saved file no longer grows too big for the game to load: only the item versions that matter to you are kept, and it is weighed at every logout."] =
+    "Некоторым игрокам игра не сообщает имя сервера: их данные со всех серверов лежали вместе, а обмен ценами работал только между такими же игроками. Теперь аддон узнаёт сервер по региону и типу, а накопленное само переедет туда при первом входе. И файл данных больше не вырастет так, что игра его не загрузит: хранятся только версии нужных вам вещей, а размер проверяется при каждом выходе."
+ru["Buying: no dearer than the price you click"] = "Покупка: не дороже выбранной цены"
+ru["Click a price in the order book: all there is up to it is bought, and nothing dearer. If somebody took some of them first, ForeverTrading says how many are left, and the next click buys those. The limit stands above the buy box, the cross takes it off. Settings > Prices: a click can leave the quantity you typed."] =
+    "Кликните цену в стакане: купится всё до неё и ничего дороже. Если часть лотов успели забрать, аддон скажет, сколько осталось, и следующий клик купит их. Предел виден над полем покупки, крестик его снимает. В «Настройки > Цены» можно включить, чтобы клик не менял введённое количество."
+ru["Settings > Prices, off by default. One piece put up for next to nothing no longer sets your price: lots far under an item's usual price, or under what a vendor pays, are passed over when Selling fills in the price. When most of what is listed is that cheap, the price is left to you. A price that low is posted only by Shift+click."] =
+    "«Настройки > Цены», по умолчанию выключена. Одна штука за бесценок больше не собьёт вашу цену: лоты намного дешевле обычной цены или дешевле, чем даст торговец, «Продажа» пропускает. Если таких больше половины, цену вы ставите сами. Настолько низкая цена выставляется только через Shift+клик."
+ru["What sells, by TradeSkillMaster"] = "Что продаётся — по TradeSkillMaster"
+ru["When TradeSkillMaster is on (Settings > Sources): until ForeverTrading has seen enough of an item's sales itself, TSM's figures of your region stand in - in the queue's days to sell, the risks, reselling and the advice in My auctions. A price far above what buyers pay on average is noted on the Craft and the Selling page."] =
+    "Если включён TradeSkillMaster («Настройки > Источники»): пока аддон сам видел мало продаж предмета, их заменяют данные TSM по вашему региону — в днях до продажи в «Очереди», в рисках, перепродаже и советах «Моих лотов». Цена намного выше того, что в среднем платят покупатели, отмечена на страницах «Крафт» и «Продажа»."
 -- v1.1.2027: What's new
 ru["Happy New Year!"] = "С Новым годом!"
 ru["This version's number is for 2027. The card with wishes opens the first time you open the window, up to January 14; again: the envelope at the top of the window, or /ft newyear."] =
@@ -676,6 +709,17 @@ ru["Don't trust buyouts"] = "Не верить перекупам"
 ru["Price jump (buyout?): %s above its fair price ~%s - sell a little under it now, it won't last"] =
     "Скачок цены (перекуп?): на %s выше справедливой ~%s — продавайте чуть дешевле сейчас, долго не продержится"
 ru["price jump (buyout?): fair ~%s"] = "скачок цены (перекуп?): справедливая ~%s"
+ru["Cheap lots that aren't the price: up to"] = "Дешёвые лоты не в счёт, если их до"
+ru["Off"] = "Выключено"
+ru["Somebody lists a piece or two for next to nothing: they aren't what the item costs. Up to so much of what is listed, more than 20% cheaper than the rest, is left out of the price, the charts, the signals and the crafts. When a scan finds an item of yours 40% cheaper all at once, its order book is read first, or it counts once it is still that low an hour later. Good deals and price alerts go by the cheapest lots all the same. Off: the cheapest lot is the price. Counts from the next prices on."] =
+    "Кто-то выставляет одну-две штуки за бесценок, но предмет столько не стоит. Лоты дешевле остальных больше чем на 20% не идут в цену, графики, сигналы и крафт, если их не больше этой доли от всего выставленного. Если скан нашёл ваш предмет вдруг дешевле на 40%, аддон сначала прочитает его стакан, или поверит цене, если через час она всё ещё такая. Выгодные сделки и ценовые алерты по-прежнему видят самые дешёвые лоты. Выключено — ценой считается самый дешёвый лот. Действует со следующего обновления цен."
+ru["Checking cheap lots: %d / %d"] = "Проверяю дешёвые лоты: %d / %d"
+ru["At least"] = "Не меньше"
+ru["from %s pcs"] = "от %s шт."
+ru["Below: said only when others sell this many at that price or less, each. Before it is said, the item's order book is read by itself. Empty: a single lot that cheap is enough."] =
+    "«Ниже»: алерт сработает, только когда у других есть столько штук не дороже этой цены каждая. Перед этим аддон сам прочитает стакан предмета. Пусто — хватит и одного такого лота."
+ru["- %s pcs at %s or less, from %s (alert: %s pcs)"] = "— %s шт. не дороже %s, самые дешёвые по %s (алерт: от %s шт.)"
+ru["Alert set"] = "Алерт задан"
 ru["a cheap lot at %s: not counted"] = "дешёвый лот за %s: не в счёт"
 ru["suddenly from %s: not counted until checked"] = "вдруг от %s: не в счёт, пока не проверено"
 ru["a lot at %s aside"] = "кроме лота за %s"
@@ -704,11 +748,16 @@ ru["Talking to an auctioneer opens ForeverTrading; the game's window stays open 
 
 -- buying from the order book
 ru["Buy"] = "Купить"
-ru["Click: that many in the buy box below."] = "Клик — столько в поле покупки внизу."
+ru["Click: that many, no dearer than this."] = "Клик — купить столько и не дороже этой цены."
+ru["Click: no dearer than this. The quantity you typed stays: %s."] = "Клик — не дороже этой цены. Введённое количество останется: %s."
+ru["Click: no dearer than this."] = "Клик — не дороже этой цены."
+ru["Up to here all lots are yours: they can't be bought."] = "До этой цены все лоты ваши, купить их нельзя."
 ru["Talk to an auctioneer to buy."] = "Чтобы купить, подойдите к аукционисту."
 ru["Gear is bought one auction at a time: its cheapest with a buyout. You confirm its price first."] =
     "Экипировка покупается по одному лоту — самый дешёвый с выкупом. Сначала вы подтверждаете его цену."
 ru["Type a quantity or click a price in the order book."] = "Введите количество или кликните по цене в стакане."
+ru["As many as others sell at %s or less, that many at the most: the server tells their exact price first, you confirm."] =
+    "Сколько есть у других не дороже %s, но не больше этого количества. Сервер сначала назовёт точную цену, вы подтвердите."
 ru["The cheapest that many: the server tells their exact price first, you confirm."] =
     "Столько самых дешёвых: сначала сервер сообщит точную цену, вы подтвердите."
 ru["A purchase is waiting for the server."] = "Покупка ждёт ответа сервера."
@@ -771,6 +820,29 @@ ru["You get"] = "Вы получите"
 ru["Post"] = "Выставить"
 ru["Post anyway"] = "Всё равно выставить"
 ru["Post an auction"] = "Выставить лот"
+-- the guard against selling far too cheap (FT.Owned.Guard)
+ru["Passed over as far too cheap: %s pcs from %s (a bait or a slip)."] = "Пропущены слишком дешёвые лоты: %s шт. от %s (приманка или ошибка)."
+ru["Passed over: %s pcs from %s - a vendor pays more (%s)."] = "Пропущено %s шт. от %s: торговец даст больше (%s)."
+ru["Most of what is listed is far too cheap: %s pcs from %s, %s."] = "Слишком дёшево выставлено больше половины: %s шт. от %s, %s."
+ru["The cheapest lot is far too cheap: %s, %s. How many there are isn't known yet."] = "Самый дешёвый лот слишком дешёвый: %s, %s. Сколько таких, пока неизвестно."
+ru["a vendor pays %s"] = "торговец даст %s"
+ru["the usual price is %s"] = "обычная цена %s"
+ru["Set the price yourself."] = "Цену поставьте сами."
+ru["Far too cheap: you would get %s, at the usual price (%s each) %s."] = "Слишком дёшево: получите %s, а по обычной цене (%s за шт.) — %s."
+ru["Far too cheap: you would get %s, a vendor pays %s at once."] = "Слишком дёшево: получите %s, а торговец сразу даст %s."
+ru["Post: Shift+click"] = "Выставить: Shift+клик"
+ru["Far too cheap: only with Shift held down."] = "Слишком дёшево: только с зажатым Shift."
+ru["A price this low isn't posted by a plain click: hold Shift down and click, if that is what you want. Settings > Prices."] =
+    "Такую низкую цену обычный клик не выставит. Если так и задумано, нажмите с зажатым Shift. «Настройки > Цены»."
+ru["Order book: keep the quantity you typed"] = "Стакан: сохранять введённое количество"
+ru["A click on a price in the order book puts all there is up to it into the buy box, and nothing dearer is bought. With this on a quantity you typed yourself stays: the click sets the highest price alone. Off by default."] =
+    "Клик по цене в стакане ставит в поле покупки всё, что есть до этой цены, и дороже ничего не купится. Если включить, количество, которое вы ввели сами, останется: клик задаст только предел цены. По умолчанию выключено."
+ru["Guard against selling far too cheap"] = "Защита от слишком дешёвой продажи"
+ru["Somebody puts up one piece for next to nothing, and whoever goes by the cheapest lot sells everything at that price. With this on, lots far under what the item usually costs, or bringing less than a vendor pays, are passed over when the Selling page fills in the price; when most of what is listed is that cheap, the price is left to you. A price that low is posted only by Shift+click. The sell signals leave such lots out too. Off by default."] =
+    "Кто-то выставляет одну штуку за бесценок, и те, кто равняется на самый дешёвый лот, отдают по этой цене всё. Если включить, «Продажа» при подстановке цены пропускает лоты намного дешевле обычной цены предмета и те, что принесут меньше, чем даст торговец. Если таких больше половины, цену вы ставите сами. Настолько низкая цена выставляется только через Shift+клик. Сигналы продажи тоже не учитывают такие лоты. По умолчанию выключено."
+ru["Far too cheap: under the usual price by"] = "Слишком дёшево: ниже обычной цены на"
+ru["The usual price is the fair price. Should cheap lots have stood so long that it sank to them, it is what the days before and most of the lots listed now say."] =
+    "Обычная цена — это справедливая. Если дешёвые лоты висят так долго, что утянули её за собой, берётся то, что говорят прошлые дни и большинство лотов сейчас."
 ru["Post asks once more with everything before anything happens."] = "Перед выставлением аддон ещё раз покажет все цифры и спросит."
 ru["Pick an item"] = "Выберите предмет"
 ru["What you carry is on the left: pick one to post it."] = "Слева — то, что у вас в сумках. Выберите предмет, чтобы выставить его."
@@ -1159,6 +1231,9 @@ ru["profit"] = "прибыль"
 ru["%d recipes in the queue"] = "рецептов в очереди: %d"
 
 -- the cut, as the auction house's letters say it is
+ru["Lots' prices to the copper"] = "Цены лотов до медной монеты"
+ru["Order books, the Selling page, your auctions, undercuts and tooltips show a lot's price whole: 12g 34s 56c, not 12g 34s. One copper decides who sells first. Off: no copper from 1 gold on, no silver from 1000."] =
+    "Стаканы, «Продажа», ваши лоты, сообщения «Вас перебили» и подсказки показывают цену лота целиком: 12з 34с 56м, а не 12з 34с. Кто продаст первым, решает одна медная монета. Выключено: от 1 золота цена без меди, от 1000 — без серебра."
 ru["Take the auction house cut off profits"] = "Вычитать комиссию аукциона из прибыли"
 ru["Deposit %s (back when it sells), the auction house's cut: %s."] = "Залог %s (вернётся при продаже), комиссия аукциона: %s."
 ru["What one craft brings in at the auction house after its cut (or at a vendor, when that pays more)."] =
@@ -1214,8 +1289,8 @@ ru["Full scan: the prices of the whole market in a couple of minutes (at an auct
 ru["Search by name (in quotes: that name exactly), categories, filters as at the auction house. Click an item: its chart, signals and order book; right-click: watchlist."] =
     "Поиск по названию (в кавычках — точное имя), категории и фильтры как на аукционе. Клик по предмету — график, сигналы и стакан; ПКМ — в избранное."
 ru["The order book"] = "Стакан"
-ru["Every listing by price, how many, by how many sellers. Click a price: how many to buy; Buy: at an auctioneer, at the server's exact price."] =
-    "Все лоты по ценам: сколько и у скольких продавцов. Клик по цене — сколько купить, «Купить» — у аукциониста, по точной цене сервера."
+ru["Every listing by price, how many, by how many sellers. Click a price: all there is up to it, and no dearer; Buy: at an auctioneer, at the server's exact price."] =
+    "Все лоты по ценам: сколько и у скольких продавцов. Клик по цене — всё до неё и не дороже, «Купить» — у аукциониста, по точной цене сервера."
 ru["What each recipe costs with its cheapest materials (auction house, vendor or crafting it yourself), what it brings, its risks. Queue: the materials to buy for several crafts at once."] =
     "Себестоимость каждого рецепта по самым выгодным материалам (аукцион, торговец или свой крафт), выручка и риски. «Очередь» — что купить сразу на несколько крафтов."
 ru["Signals and deals"] = "Сигналы и сделки"
@@ -1243,6 +1318,7 @@ ru["Memory: ForeverTrading %s, all addons %s"] = "Память: ForeverTrading %
 ru["Saved prices: %s items, %s characters; %s waiting to be written (at logout or /reload)"] =
     "Сохранённые цены: %s предметов, %s символов; ждут записи (при выходе или /reload): %s"
 ru["Writing them at the last logout: %s ms (%s records)"] = "Запись при прошлом выходе: %s мс (%s записей)"
+ru["The saved file was then %d%% of the most the game can load"] = "Файл данных тогда был %d%% от наибольшего, что игра может загрузить"
 ru["%s: %s - %s ms of work in %s frames (the longest %s ms), %s s in all, %s"] =
     "%s: %s шт. — %s мс работы за %s кадров (самый долгий %s мс), всего %s с, %s"
 ru["Nothing measured yet this session: make a scan or open the Market."] =
@@ -1463,6 +1539,47 @@ ru["Special thanks"] = "Отдельные благодарности"
 ru["Thanks: %s"] = "Спасибо: %s"
 
 -- v1.1.6: waylaid crates (Settings), What's new
+ru["Button at the bank: similar items in"] = "Кнопка в банке: сложить похожее"
+ru["A button in the bank's window: puts in everything from your bags that the bank already has some of, bound items too, filling started stacks first. Hover it to see what it will be before you click. The ammunition you shoot, soul shards, quest items and what you brought to sell at the other auction house stay in your bags. The button can be dragged anywhere, a right click brings it back."] =
+    "Кнопка в окне банка: убирает из сумок всё, что в банке уже есть, в том числе персональное, и сначала дополняет начатые стопки. Наведите мышь на кнопку: до нажатия видно, что именно она переложит. В сумках останутся заряженные боеприпасы, осколки души, предметы для заданий и купленное для другого аукциона. Кнопку можно перетащить куда угодно, правый клик вернёт её обратно."
+ru["Buttons at the bank: HOLD in, SELL out"] = "Кнопки в банке: убрать «ДЕРЖАТЬ», взять «ПРОДАВАТЬ»"
+ru["Two buttons in the bank's window. \"To the bank\" puts in everything from your bags that says HOLD, \"To the bags\" takes out everything that says SELL. Hover one to see what it will be before you click. Bound items and items you never sell stay where they are. The buttons can be dragged anywhere, a right click brings them back."] =
+    "Две кнопки в окне банка. «В банк» убирает из сумок всё с сигналом «ДЕРЖАТЬ», «В сумки» забирает из банка всё с сигналом «ПРОДАВАТЬ». Наведите мышь на кнопку: до нажатия видно, что именно она переложит. Персональные предметы и те, что вы не продаёте, остаются на месте. Кнопки можно перетащить куда угодно, правый клик вернёт их обратно."
+-- the buttons at the bank (Sources/Bank.lua, UI/BankBar.lua)
+ru["To the bank: %d"] = "В банк: %d"
+ru["To the bank"] = "В банк"
+ru["To the bags: %d"] = "В сумки: %d"
+ru["To the bags"] = "В сумки"
+ru["Stop %d/%d"] = "Стоп %d/%d"
+ru["Similar: %d"] = "Похожее: %d"
+ru["Similar"] = "Похожее"
+ru["Similar to the bank: %d"] = "Похожее в банк: %d"
+ru["Into the bank: all it already has"] = "В банк: всё, что там уже есть"
+ru["The bank has some of these already; their signal and price don't matter here."] = "Такие же предметы уже лежат в банке. Сигнал и цена здесь не важны."
+ru["Nothing in your bags is in the bank too."] = "В сумках нет ничего, что уже лежит в банке."
+ru["Stays in your bags: the ammunition you shoot, soul shards, quest items, what you brought to sell at the other auction house, what you took off to post again."] =
+    "В сумках останутся: заряженные боеприпасы, осколки души, предметы для заданий, купленное для другого аукциона и снятое, чтобы выставить заново."
+ru["Into the bank: all that says HOLD"] = "В банк: всё с сигналом «ДЕРЖАТЬ»"
+ru["Its price is low now: better wait with it."] = "Цена сейчас низкая: продавать лучше позже."
+ru["Nothing in your bags says HOLD."] = "В сумках нет ничего с сигналом «ДЕРЖАТЬ»."
+ru["Stays in your bags: bound items, items you never sell, what you brought to sell at the other auction house, what you took off to post again."] =
+    "В сумках останутся: персональные предметы, те, что вы не продаёте, купленное для другого аукциона и снятое, чтобы выставить заново."
+ru["Out of the bank: all that says SELL"] = "Из банка: всё с сигналом «ПРОДАВАТЬ»"
+ru["Its price is high now: time to sell it."] = "Цена сейчас высокая: пора продавать."
+ru["Nothing in the bank says SELL."] = "В банке нет ничего с сигналом «ПРОДАВАТЬ»."
+ru["Stays in the bank: bound items and items you never sell."] = "В банке останутся персональные предметы и те, что вы не продаёте."
+ru["and %d more"] = "и ещё %d"
+ru["Free slots there: %d - not all of it may fit."] = "Свободных ячеек там: %d — может поместиться не всё."
+ru["The prices are old (%s): scan the auction house, the signals may have changed."] = "Цены старые (%s): просканируйте аукцион, сигналы могли измениться."
+ru["Prices: %s"] = "Цены: %s"
+ru["Drag: move the buttons. Right click: back to their place."] = "Перетащить: переместить кнопки. ПКМ: вернуть на место."
+ru["Put into the bank: %s."] = "Положено в банк: %s."
+ru["Taken out of the bank: %s."] = "Взято из банка: %s."
+ru["No room in the bank: %d more would go there."] = "В банке нет места: не поместилось %d."
+ru["No room in your bags: %d more in the bank to take."] = "В сумках нет места: в банке осталось %d."
+ru["In a fight nothing is moved: press the button again after it."] = "В бою предметы не перекладываются: нажмите кнопку ещё раз после боя."
+ru["Not moved: %d - the bank was closed, or the server didn't let them."] = "Не переложено: %d — банк закрыт или сервер не разрешил."
+ru["Put down what you hold first."] = "Сначала положите предмет, который держите мышью."
 ru["Waylaid crates: each set's colour and cost"] = "Перехваченные ящики: цвет и цена наборов"
 ru["In a waylaid crate's tooltip each set is coloured by what it costs - green the cheapest, orange up to a quarter dearer, red the rest, grey not known - with its cost after it: the cheapest way to get it (the auction house, a vendor or your craft)."] =
     "В подсказке перехваченного ящика каждый набор окрашен по цене: зелёный — самый дешёвый, оранжевый — дороже не больше чем на четверть, красный — остальные, серый — неизвестно. После набора — его стоимость: самый дешёвый способ его собрать (аукцион, торговец или свой крафт)."
@@ -1516,6 +1633,12 @@ ru["Selling: right-click an item, or Never sell in its form - it leaves the Sell
 ru["one at a time: other versions of it in your bags"] = "по одному: в сумках есть другие версии предмета"
 
 -- v1.1.7: buying - no more than others sell (as the game's window); gear looked up by name when its key has nothing
+ru["Nobody else sells it at %s or less right now."] = "Не дороже %s сейчас никто не продаёт."
+ru["At %s or less only %s are for sale now (you asked for %s)."] = "Не дороже %s сейчас есть только %s шт. (вы просили %s)."
+ru["At %s or less only %s are left, the others were bought meanwhile: press Buy again."] = "Не дороже %s осталось %s шт., остальные успели купить. Нажмите «Купить» ещё раз."
+ru["At %s or less there are none left: they were bought meanwhile."] = "Не дороже %s ничего не осталось: всё успели купить."
+ru["Not all of them cost %s or less any more: the lots changed. Press Buy again in a moment."] = "Не все уже стоят %s или дешевле: лоты изменились. Нажмите «Купить» ещё раз через секунду."
+ru["Its cheapest auction is %s now, over your %s: not bought."] = "Самый дешёвый лот сейчас %s, это дороже вашего предела %s. Не куплено."
 ru["None of it for sale by others right now (your own lots can't be bought)."] =
     "Сейчас его никто другой не продаёт (свои лоты купить нельзя)."
 ru["Only %s of it for sale by others right now (your own lots can't be bought): buy that many or fewer."] =

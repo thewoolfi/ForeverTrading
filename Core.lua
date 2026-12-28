@@ -4,8 +4,8 @@ local L = FT.L
 
 -- The version being released: a copy straight from the repository (not packaged) has no version in its TOC yet
 -- (the packager puts the tag there) and shows this one. Set it with every release.
--- (1.1.2027 is for the New Year 2027. After it comes 1.2.0: 1.1.8 would be an older version than this one)
-local RELEASE = "v1.1.2027"
+-- (1.1.2027 is for the New Year 2027. After it come 1.1.2027.1, .2 and so on, then 1.2.0: 1.1.8 would be older than these)
+local RELEASE = "v1.1.2027.1"
 local GetMeta = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
 FT.VERSION = (GetMeta and GetMeta(ADDON, "Version")) or RELEASE
 if FT.VERSION == "" or FT.VERSION:find("@", 1, true) then FT.VERSION = RELEASE end
@@ -136,11 +136,16 @@ FT.DEFAULTS = {
     cutFaction = 5,         -- percent: the cut of your faction's auction house (Settings > Prices)
     cutNeutral = 15,        -- percent: Blackwater's, the neutral one
     cheapestWay = true,     -- a material you can craft cheaper counts at its craft cost
+    lotCopper = true,       -- lots' prices to the copper (FT.LotMoney)
+    bookKeepQty = false,    -- a click on a price in the order book leaves the quantity you typed (UI/OrderBook.lua; Settings: off)
+    lowGuard = false,       -- selling: lots far too cheap don't count, nothing is posted that cheap by a plain click (FT.Owned.Guard; Settings: off)
+    lowBelow = 50,          -- percent under what the item usually costs that is far too cheap
     minProfit = 2000,       -- copper: below this a craft is not a "CRAFT" signal
     dealBelow = 30,         -- percent under the fair price that makes a lot a resale deal
     dealMin = 2000,         -- copper: deals that bring less aren't shown
     undercutAlert = true,   -- at the auction house: a line in chat when an auction of yours is undercut
     spikeGuard = true,      -- a price blown up by a buyout (few lots far above the fair price) isn't counted on
+    fewLots = 3,            -- percent: up to so much of what is listed, far cheaper than the rest, isn't the price (H.BookPrice; 0: off)
     spikeAbove = 50,        -- percent above the fair price that counts as a jump (a buyout)
     fallBelow = 20,         -- percent below the fair price that counts as falling fast (crafts get RISKY)
     floodAbove = 50,        -- percent more listed (or more sellers) than usual that counts as a flooded market
@@ -150,6 +155,8 @@ FT.DEFAULTS = {
     avgDays = 14,           -- days in the average price
     tooltip = true,
     bagSignals = false,     -- the Selling page's signal as a mark on the items in your bags and bank (Settings: off)
+    bankButtons = false,    -- at the bank: what says HOLD into it, what says SELL out of it, on a click (Bank.lua; Settings: off)
+    bankSame = true,        -- at the bank: a button that puts in what the bank already has some of (Bank.lua)
     crateColors = true,     -- waylaid crates: each set in the tooltip coloured by its cost, the cost after it
     versionCheck = true,    -- tell guild and group which version we have, hear about newer ones
     minimap = true,
@@ -276,18 +283,19 @@ end
 -- 1.1.2027 and before kept the data of a server the game gave no name of under "?-Horde", "?-Neutral": it goes to this
 -- character's server, now that it is known - when this character, or another of its realm (the number in the GUID),
 -- was filed there. The others filed there go along: they were taken for one server's all the time (each says its own
--- at its next login).
+-- at its next login). Or when all the characters known are of this server: the name came later, nobody is filed there any more.
 local function AdoptUnknown()
     if FT.server == "?" then return end
     local chars, realms = FT.db.chars, FT.db.realms
     local function RealmID(guid) return type(guid) == "string" and guid:match("^Player%-(%d+)%-") or nil end
-    local mine, here = RealmID(FT.charKey), false
+    local mine, here, all = RealmID(FT.charKey), false, next(chars) ~= nil
     for guid, c in pairs(chars) do
         if type(c.side) == "string" and c.side:sub(1, 2) == "?-" and (guid == FT.charKey or (mine and RealmID(guid) == mine)) then
             here = true
         end
+        all = all and c.server == FT.server
     end
-    if not here then return end
+    if not (here or all) then return end
     for _, whose in ipairs({ tostring(UnitFactionGroup("player")), "Neutral" }) do
         local from, to = "?-" .. whose, FT.server .. "-" .. whose
         if realms[from] then
@@ -386,7 +394,8 @@ function FT.Thousands(n)
     return out
 end
 
--- copper -> "42g 12s 30c"; mode "short": at most two units ("42g 12s", "1,204g")
+-- copper -> "42g 12s 30c"; mode "short": at most two units ("42g 12s", "1,204g"); mode "whole": down to the copper though
+-- there is none ("42g 12s 0c": nothing was left out)
 function FT.Money(c, mode)
     if c == nil then return "|cff5e6673—|r" end
     local neg = c < 0
@@ -406,13 +415,20 @@ function FT.Money(c, mode)
             out = cp .. C_SUFFIX
         end
     else
-        local parts = {}
+        local parts, whole = {}, mode == "whole"
         if g > 0 then parts[#parts + 1] = FT.Thousands(g) .. G_SUFFIX end
-        if s > 0 or (g > 0 and cp > 0) then parts[#parts + 1] = s .. S_SUFFIX end
-        if cp > 0 or #parts == 0 then parts[#parts + 1] = cp .. C_SUFFIX end
+        if s > 0 or (g > 0 and (cp > 0 or whole)) then parts[#parts + 1] = s .. S_SUFFIX end
+        if cp > 0 or whole or #parts == 0 then parts[#parts + 1] = cp .. C_SUFFIX end
         out = table.concat(parts, " ")
     end
     return (neg and "-" or "") .. out
+end
+
+-- The price of a lot - in the order books, on the Selling page, of an undercut, in the tooltips: whole, as one copper decides
+-- who sells first (Settings > Prices; off: short, as the other prices). No copper in it is said too: "8g 87s" alone looked
+-- like a price cut short (the owner, 2026-12-28: "it leaves the copper out when posting")
+function FT.LotMoney(c)
+    return FT.Money(c, FT.S and FT.S.lotCopper == false and "short" or "whole")
 end
 
 -- copper -> "1500g50s25c" for input boxes: exact, no colours, read back by FT.ParseMoney
@@ -995,6 +1011,9 @@ function FT.PerfReport()
     local lo = FT.db.perfLogout
     if type(lo) == "table" and lo.ms then
         FT.Print("  " .. string.format(L["Writing them at the last logout: %s ms (%s records)"], Ms(lo.ms), FT.Num(lo.n or 0)))
+    end
+    if type(lo) == "table" and lo.weight then
+        FT.Print("  " .. string.format(L["The saved file was then %d%% of the most the game can load"], math.ceil(lo.weight / FT.Hist.MOST * 100)))
     end
     local any = false
     for _, job in ipairs(PERF_JOBS) do

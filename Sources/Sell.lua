@@ -18,7 +18,7 @@ for _, name in ipairs({ "PostCommodity", "PostItem", "ConfirmPostCommodity", "Co
     Game[name] = AH and AH[name]
 end
 local WAIT = 15
-local pending   -- { kind, itemID, key (its version's, else the item), loc, guid, qty, unit, duration, deposit, link, warnings, severe, multi, posted, asking,
+local pending   -- { kind, itemID, key (its version's, else the item), loc, guid, qty, unit, duration, deposit, link, warnings, severe, low, multi, posted, asking,
                 --   created (auctions made so far, several at once) }
 
 -- why the auction house said no, in its own words when it gave them (for the chat line)
@@ -115,8 +115,8 @@ function Sell.Text(p)
     local cut = math.floor(total * FT.Cut())
     local what = FT.LinkText(p.link, p.key or p.itemID, 40)
     local lines = {
-        p.multi and string.format(L["Post %s auctions of %s at %s each?"], FT.Num(p.qty), what, FT.Money(p.unit))
-            or string.format(L["Post %s x %s at %s each?"], FT.Num(p.qty), what, FT.Money(p.unit)),
+        p.multi and string.format(L["Post %s auctions of %s at %s each?"], FT.Num(p.qty), what, FT.Money(p.unit, "whole"))
+            or string.format(L["Post %s x %s at %s each?"], FT.Num(p.qty), what, FT.Money(p.unit, "whole")),
         string.format(L["For all: %s. For %d hours."], FT.Money(total), Sell.Hours(p.duration)),
         string.format(L["Deposit %s (back when it sells), the auction house's cut: %s."], p.deposit and FT.Money(p.deposit) or "—",
             FT.Money(cut)),
@@ -191,7 +191,7 @@ local function Ask(p, text, okLabel, warn)
         title = L["Post an auction"],
         text = text,
         ok = okLabel,
-        okStyle = warn and "down" or "primary",
+        okStyle = (warn or p.low) and "down" or "primary",
         okDelay = (warn or p.severe) and 1.2 or nil,
         onOK = function()
             if pending ~= p then return end
@@ -223,7 +223,7 @@ local function Ask(p, text, okLabel, warn)
     })
 end
 
--- p = { kind, itemID, loc, guid, qty, unit, duration, deposit, link, warnings, severe }: asks, then posts
+-- p = { kind, itemID, loc, guid, qty, unit, duration, deposit, link, warnings, severe, low (far too cheap: the guard's) }: asks, then posts
 function Sell.Post(p)
     if not Sell.Possible() then
         FT.Print(FT.House.Why(L["Talk to an auctioneer to sell."]))
@@ -273,11 +273,11 @@ Posted = function(p, auctionID, n)
     local made = p.multi and math.min(n or p.qty, p.qty) or p.qty
     if p.multi and made < p.qty then
         FT.Print(string.format(L["Posted %s of %s auctions of %s at %s each: the rest didn't go through (check the auction house window)."],
-            FT.Num(made), FT.Num(p.qty), what, FT.Money(p.unit)))
+            FT.Num(made), FT.Num(p.qty), what, FT.Money(p.unit, "whole")))
     elseif p.multi then
-        FT.Print(string.format(L["Posted: %s auctions of %s at %s each."], FT.Num(made), what, FT.Money(p.unit)))
+        FT.Print(string.format(L["Posted: %s auctions of %s at %s each."], FT.Num(made), what, FT.Money(p.unit, "whole")))
     else
-        FT.Print(string.format(L["Posted: %s x %s at %s each."], FT.Num(p.qty), what, FT.Money(p.unit)))
+        FT.Print(string.format(L["Posted: %s x %s at %s each."], FT.Num(p.qty), what, FT.Money(p.unit, "whole")))
     end
     if FT.Owned and made > 0 then
         for _ = 1, p.multi and made or 1 do

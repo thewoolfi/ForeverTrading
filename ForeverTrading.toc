@@ -37,6 +37,7 @@ Sources\Share.lua
 Sources\Buy.lua
 Sources\Sell.lua
 Sources\Owned.lua
+Sources\Bank.lua
 UI\Theme.lua
 UI\Festive.lua
 UI\Widgets.lua
@@ -53,6 +54,7 @@ UI\TabPortfolio.lua
 UI\TabSell.lua
 UI\TabSettings.lua
 UI\Extras.lua
+UI\BankBar.lua
 UI\News.lua
 UI\Card.lua
 UI\Tour.lua

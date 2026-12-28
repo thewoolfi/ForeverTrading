@@ -180,8 +180,8 @@ end
 
 -- What is listed of an item (or a version of it) as one more lot of yours finds it: { low = the others' cheapest (nil:
 -- only yours are listed), mine = your own cheapest, when nobody else is cheaper, sure = by an order book as new as the
--- price } - nil when none are listed, or no price is known
-function O.Market(key)
+-- price } - nil when none are listed, or no price is known. from: cheaper lots don't count (O.Guard)
+function O.Market(key, from)
     local p, t, _, _, gone = FT.Price(key)
     if not p or gone then return nil end
     p = math.ceil(p)
@@ -191,7 +191,7 @@ function O.Market(key)
         for _, lv in ipairs(book.levels) do
             -- from the price known on: a newer look may have seen the cheaper ones gone
             if lv[1] == p then m = { sure = true, t = book.t } end
-            if m then
+            if m and lv[1] >= (from or 0) then
                 local own = mine[lv[1]] or 0
                 if own > 0 then m.mine = m.mine or lv[1] end
                 if lv[2] > own then
@@ -202,9 +202,88 @@ function O.Market(key)
         end
         if m then return m end
     end
+    if from and p < from then return { sure = false, t = t } end
     -- the price alone: one of yours by the list of your auctions, or somebody's
     if MineOf(key)[p] then return { mine = p, sure = false, t = t } end
     return { low = p, sure = false, t = t }
+end
+
+---------------------------------------------------------------------------
+-- The guard against selling far too cheap (Settings > Prices, off until switched on; issue #15: kernelplv, nabokov93). One piece put up
+-- for next to nothing is a bait: whoever goes by the cheapest lot sells all he has at that, and the one who put it up buys it. With the
+-- guard on such lots don't count when you sell: those under half (the setting) of what the item usually costs, and those that bring less
+-- than a vendor pays.
+---------------------------------------------------------------------------
+-- What it usually costs: its fair price. But that goes by the cheapest lot of each look, so a bait that stands for hours drags it down to
+-- itself (nine were enough): it is never less than what both the days before (their median) and most of the pieces listed now say. Both:
+-- a market that really went down shows in what is listed within a day, and a lot at a wild price moves neither.
+-- half: the price up to which half of the others' pieces are listed (nil: no order book as new as the price)
+local function Usual(s, half)
+    local days = s.mid or s.avgTSM and s.avg or nil
+    if days and half then return math.max(s.fair or 0, math.min(days, half)) end
+    return s.fair or days or half
+end
+
+-- Of an item (or a version of it): { floor = the lowest price that counts, usual = what it usually costs (nil: not known), vendor = what a
+-- vendor pays (nil: nothing), byVendor = the floor is the vendor's, share = the setting (0.5), skipped = how many pieces of the others are under the floor, from = the
+-- cheapest of them, most = more than half of all they list (or what comes after them isn't known): the market itself is down there, and what
+-- to do about it is yours to say, price = the first lot that counts when some were skipped, counts = from what price on a lot is one of the
+-- market as it is now }. nil: the guard is off, or nothing to go by is known
+function O.Guard(key)
+    if not (key and FT.S and FT.S.lowGuard) then return nil end
+    local p, t, _, _, gone = FT.Price(key)
+    -- (from the cheapest lot of the last look on, the price or not: FT.Hist.BookPrice)
+    p = p and not gone and math.ceil(FT.Hist.Lowest(key) or p) or nil
+    local s = FT.An.Stats(key)
+    local others, all, half = {}, 0, nil
+    local book = p and FreshBook(key, t)
+    if book then
+        local mine, on = O.MineIn(key, book), false
+        for _, lv in ipairs(book.levels) do
+            on = on or lv[1] == p -- (from the price known on, as above)
+            local q = lv[2] - (mine[lv[1]] or 0)
+            if on and q > 0 then
+                all = all + q
+                others[#others + 1] = { lv[1], q }
+            end
+        end
+        if not on then book = nil end
+        -- the cheapest pages alone were read: there is more, all of it dearer - in all about what is usually listed
+        if book and book.partial then all = math.max(all, s.typicalQ or 0) end
+        local sum = 0
+        for _, lv in ipairs(others) do
+            sum = sum + lv[2]
+            if not half and sum * 2 >= all then half = lv[1] end
+        end
+        half = half or others[1] and others[#others][1]
+    end
+    local share = 1 - (FT.S.lowBelow or 50) / 100
+    local usual = Usual(s, half)
+    local vendor = FT.VendorSell(FT.Var and FT.Var.Is(key) and FT.Var.Base(key) or key)
+    if vendor and vendor <= 0 then vendor = nil end
+    -- (a hair under the vendor's: 95 / 0.95 is a little over 100)
+    local byUsual, byVendor = (usual or 0) * share, vendor and vendor / (1 - FT.Cut()) - 1e-6 or 0
+    local floor = math.max(byUsual, byVendor)
+    if floor <= 0 then return nil end
+    local g = { floor = floor, counts = floor, share = share, usual = usual, vendor = vendor, byVendor = byVendor > byUsual, skipped = 0 }
+    local rest = {}
+    for _, lv in ipairs(others) do
+        if lv[1] < floor then
+            g.skipped, g.from = g.skipped + lv[2], g.from or lv[1]
+        else
+            rest[#rest + 1] = lv
+        end
+    end
+    -- (a lot or two of those aren't the price either)
+    g.price = rest[1] and FT.Hist.BookPrice(rest)
+    if g.skipped > 0 and (not g.price or g.skipped * 2 > all) then
+        g.most, g.counts, g.price = true, half * share, nil
+    elseif g.skipped == 0 then
+        g.price = nil
+        -- the lowest price alone is known, not how many are that cheap nor what comes after them
+        if p and not book and p < floor and not MineOf(key)[p] then g.from, g.most, g.counts = p, true, 0 end
+    end
+    return g
 end
 
 -- the others' lowest price under yours: someone undercut you (nil: you are the cheapest, or no price known);
@@ -243,7 +322,7 @@ function O.Advice(a)
     local s = FT.An.Stats(O.Key(a))
     local vendor = FT.SellPriceKnown(a.itemID)
     if (vendor and target * (1 - FT.Cut()) < vendor) or (s.fair and target < s.fair * 0.8) then
-        return { kind = "low", target = target, text = string.format(L["The lowest is %s now: far under its fair price (or the vendor's). Rather wait for the cheap lots to go, or let yours run out."], FT.Money(target, "short")) }
+        return { kind = "low", target = target, text = string.format(L["The lowest is %s now: far under its fair price (or the vendor's). Rather wait for the cheap lots to go, or let yours run out."], FT.LotMoney(target)) }
     end
     local r, left = FT.An.Sells(s), O.SecondsLeft(a)
     if c.sure and r and (r.tsm or r.hours >= 3) and left then
@@ -254,11 +333,11 @@ function O.Advice(a)
                 ahead, FT.Sales.PerDayText(r), FT.Num(math.floor(willSell)), Hours(left)) }
         end
         return { kind = "repost", target = target, text = string.format(L["%s; at %s, only about %s sell in the %s yours has left - yours likely won't. Take it off and post it again at %s (the deposit is lost, a new one is paid)."],
-            ahead, FT.Sales.PerDayText(r), FT.Num(math.floor(willSell)), Hours(left), FT.Money(target, "short")) }
+            ahead, FT.Sales.PerDayText(r), FT.Num(math.floor(willSell)), Hours(left), FT.LotMoney(target)) }
     end
     if c.sure then
         return { kind = "check", target = target, text = string.format(L["%s cheaper than yours. To sell first: take it off and post it again at %s (the deposit is lost) - or wait if they are few and go fast."],
-            FT.Num(c.ahead), FT.Money(target, "short")) }
+            FT.Num(c.ahead), FT.LotMoney(target)) }
     end
     return { kind = "check", target = target, text = L["Check the prices first: how many are listed under yours, now."] }
 end
@@ -338,7 +417,7 @@ local function TellUndercuts()
         for i = 1, math.min(#news, 4) do
             local a, low = news[i].a, news[i].low
             FT.Print(string.format(L["Undercut: %s - yours %s, now %s."], FT.LinkText(a.link, O.Key(a), 40),
-                FT.Money(math.ceil(a.unit), "short"), FT.Money(low, "short")))
+                FT.LotMoney(math.ceil(a.unit)), FT.LotMoney(low)))
         end
         if #news > 4 then FT.Print(string.format(L["...and %d more: Sell > My auctions."], #news - 4)) end
     end)

@@ -518,6 +518,9 @@ end
 
 ---------------------------------------------------------------------------
 -- Signals: kind, strength (1-3), reason
+-- By the price alone; RSI is a gauge on the pages and gives none. At an auction house prices stand still for days and
+-- one odd day stays in RSI for two weeks: 28 copper day after day read 0 ("buy") after a dear first day, a cloak at 2.6
+-- times its usual price 2. Of 19 000 item-days of one server a low one told nothing the price didn't (2026-12-28).
 ---------------------------------------------------------------------------
 -- an average of 3 days or more (fewer while the market has been watched fewer days; its first day: the fair price
 -- of the hours seen)
@@ -573,10 +576,31 @@ function An.ToVendor(key, s)
     return nil, now < vendor and s.fair or nil
 end
 
+-- the same stats at the price to go by when you sell: with the guard on (FT.Owned.Guard), lots that are far too cheap aren't it. Should
+-- they have stood for long, the fair price is what the item usually costs, and the days that closed at them are no part of the average
+function An.Selling(s, key)
+    local g = FT.Owned.Guard(key)
+    if not (g and s.price) then return s end
+    local avg = s.avg
+    if s.mid then
+        local sum, n, today = 0, 0, FT.Day()
+        for _, c in ipairs(s.daily) do
+            local age = today - c.day
+            if age >= 1 and age <= FT.S.avgDays and c.c >= s.mid * g.share then sum, n = sum + c.c, n + 1 end
+        end
+        avg = n > 0 and sum / n or avg
+    end
+    if not g.price and g.usual == s.fair and avg == s.avg then return s end
+    local j = setmetatable({ price = g.price or s.price, fair = g.usual or s.fair, avg = avg }, { __index = s })
+    j.dev, j.spike, j.falling = Change(j.price, avg), Spike(j), Falling(j)
+    return j
+end
+
 -- for something you have or make: sell now? key: its item (or version) - then a vendor is thought of too (JUNK: to a
 -- vendor with it)
 function An.SellSignal(s, key)
     if key then
+        s = An.Selling(s, key)
         local v, wait = An.ToVendor(key, s)
         if v and v.why == "back" then
             return "JUNK", 3, string.format(L["Returns in a row: %d - the deposits eat the gain over a vendor"], v.back.n)
@@ -598,17 +622,7 @@ function An.SellSignal(s, key)
     if not Enough(s) then return "NODATA", 0, L["Not enough price history yet"] end
     local th = FT.S.sellAbove / 100
     local dev = s.dev or 0
-    local hot = s.rsi and s.rsi >= 70
-    if dev >= th or hot then
-        local strength = (dev >= th and hot) and 3 or ((dev >= th * 2) and 3 or 2)
-        local reason
-        if dev >= th then
-            reason = AboveText(s, dev)
-        else
-            reason = string.format(L["RSI %d: overbought"], math.floor(s.rsi + 0.5))
-        end
-        return "SELL", strength, reason
-    end
+    if dev >= th then return "SELL", dev >= th * 2 and 3 or 2, AboveText(s, dev) end
     if dev <= -th then
         if s.avgTSM then
             return "HOLD", 2, string.format(L["%s below TSM's market value: wait"], FT.Pct(dev, true))
@@ -646,26 +660,22 @@ function An.BuySignal(s)
     if not Enough(s) then return "NODATA", 0, L["Not enough price history yet"] end
     local th = FT.S.buyBelow / 100
     local dev = s.devMid or s.dev or 0
-    local cold = s.rsi and s.rsi <= 30
-    if dev <= -th or cold then
+    if dev <= -th then
         local usual = Glut(s)
         if usual then
             return "WATCH", 1, string.format(L["Cheap, but flooded: %s listed, usually ~%s - it may fall further"],
                 FT.Num(s.listed), FT.Num(math.floor(usual + 0.5)))
         end
-        local strength = (dev <= -th and cold) and 3 or 2
-        local reason
-        if dev <= -th then
-            reason = BelowText(s, dev)
-        else
-            reason = string.format(L["RSI %d: oversold"], math.floor(s.rsi + 0.5))
-        end
-        return "BUY", strength, reason
+        return "BUY", dev <= -th * 2 and 3 or 2, BelowText(s, dev)
     end
     if (s.dev or 0) >= th then
         return "EXPENSIVE", 2, AboveText(s, s.dev)
     end
-    return "FAIR", 1, L["Price near its average"]
+    -- (after a jump the average may stand far above it still, and it far above the usual price)
+    if dev >= th then
+        return "EXPENSIVE", 2, string.format(L["%s above the %d-day median"], FT.Pct(dev, true), (s.avgN or 0) >= 3 and FT.S.avgDays or s.avgN)
+    end
+    return "FAIR", 1, s.mid and L["Near its usual price"] or L["Price near its average"]
 end
 
 -- trend over a week

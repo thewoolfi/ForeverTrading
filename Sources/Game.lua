@@ -455,6 +455,29 @@ function FT.BagItems()
     return out
 end
 
+-- The Selling page's signal ("SELL", "HOLD"...) of what is in a slot of your bags or bank - info: what the game says is there - and its
+-- price's key; nil for a bound item, one you never sell (FT.IsHidden), a version not seen on the auction house yet. The third
+-- answer: the game is still loading it (ask again when names have come). No bag and slot: gear by the name in its link
+function FT.SlotSignal(bag, slot, info)
+    if type(info) ~= "table" or type(info.itemID) ~= "number" or info.isBound then return nil, nil, false end
+    local key, known, loading = info.itemID, true, false
+    -- gear by its version ("of the Monkey": Variants.lua)
+    if FT.Var and type(info.hyperlink) == "string" and FT.Var.Equipment(info.itemID) then
+        if FT.Var.Nameless(info.hyperlink) then
+            FT.RequestItem(info.itemID)
+            loading = true
+        end
+        if bag and slot then
+            key, known = FT.Var.ForSlot(bag, slot, info.itemID, info.hyperlink)
+        else
+            key, known = FT.Var.FromLink(info.hyperlink)
+        end
+    end
+    if not (known and key) or (FT.IsHidden and FT.IsHidden(info.itemID)) then return nil, nil, loading end
+    local ok, signal = pcall(FT.An.HoldingSignal, key)
+    return ok and signal or nil, key, loading
+end
+
 ---------------------------------------------------------------------------
 -- What is where: the bags, and the bank or the mailbox you stand at, read together half a second after the last thing
 -- moved. Leaving it sooner (a click and Escape), its content can't be read any more - what the bags got came from there

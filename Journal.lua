@@ -96,6 +96,64 @@ local function Repair(r)
     FT.Debug("journal:", #twice, "letters had been counted twice")
 end
 
+-- One side's journal kept under two names of its server (History.lua, H.JoinRealms): `from`'s into `into`'s. A letter lies in
+-- the mailbox for days and was read under both: one deal all the same.
+function J.Join(into, from)
+    -- of `list` those not among the `known`: alike and less than `within` seconds apart, each known one stands for one
+    local function NewOnes(known, list, within)
+        local function Earlier(x, y) return x.t < y.t end
+        table.sort(known, Earlier)
+        table.sort(list, Earlier)
+        local k, out = 1, {}
+        for _, e in ipairs(list) do
+            while known[k] and known[k].t <= e.t - within do k = k + 1 end
+            if known[k] and known[k].t < e.t + within then k = k + 1 else out[#out + 1] = e end
+        end
+        return out
+    end
+    for _, r in ipairs({ into, from }) do
+        r.journal, r.journalSeen = r.journal or "", r.journalSeen or {}
+        if (r.journalV or 1) < 2 then Repair(r) end
+    end
+    -- the letters known
+    local function Times(list)
+        local out = {}
+        for i, t in ipairs(list or {}) do out[i] = { t = t } end
+        return out
+    end
+    for key, list in pairs(from.journalSeen) do
+        local known = into.journalSeen[key] or {}
+        for _, e in ipairs(NewOnes(Times(known), Times(list), SAME)) do known[#known + 1] = e.t end
+        into.journalSeen[key] = known
+    end
+    -- the deals. Alike: of one kind and item, for the same money (what came back unsold: as many) - not the count of a sale,
+    -- written wrong before 1.1.7. A deposit is written as it is paid: the same one to the second
+    local alike, all, n = {}, {}, 0
+    for i, r in ipairs({ into, from }) do
+        for rec in r.journal:gmatch("[^;]+") do
+            local at, kind, id, q, v = rec:match("^(%w+),(%a),(%w*),(%w*),(%w*)")
+            if at then
+                local key = kind .. "," .. id .. "," .. ((kind == "X" or kind == "C") and q or v)
+                alike[key] = alike[key] or { within = kind == "D" and 1 or SAME, {}, {} }
+                n = n + 1
+                table.insert(alike[key][i], { t = Dec(at), n = n, rec = rec })
+            end
+        end
+    end
+    for _, a in pairs(alike) do
+        for _, list in ipairs({ a[1], NewOnes(a[1], a[2], a.within) }) do
+            for _, e in ipairs(list) do all[#all + 1] = e end
+        end
+    end
+    table.sort(all, function(x, y)
+        if x.t ~= y.t then return x.t < y.t end
+        return x.n < y.n
+    end)
+    local parts = {}
+    for i, e in ipairs(all) do parts[i] = e.rec end
+    into.journal = #parts > 0 and table.concat(parts, ";") .. ";" or ""
+end
+
 local function R()
     local r = FT.Side()
     r.journal = r.journal or ""

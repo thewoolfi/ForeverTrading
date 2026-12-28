@@ -351,14 +351,15 @@ function M.ToggleWatch(id)
     FT.Fire("FT_WATCH_CHANGED", id)
 end
 
--- kind: "above" / "below"; value in copper or nil to clear
-function M.SetAlert(id, kind, value)
+-- kind: "above" / "below"; value in copper or nil to clear; qty ("below"): only when others sell so many at that or less
+function M.SetAlert(id, kind, value, qty)
     local w = FT.db.watch[id]
     if not w then
         w = { added = time() }
         FT.db.watch[id] = w
     end
     w[kind] = value
+    if kind == "below" then w.belowQty = value and qty and qty > 1 and math.floor(qty) or nil end
     w.state = nil
     FT.Fire("FT_WATCH_CHANGED", id)
 end
@@ -374,25 +375,68 @@ local function Alert(id, text)
     end
 end
 
+-- How many pieces others sell at `most` or less each, and the cheapest of them: by an order book as new as the last look (or
+-- read just before it, with the same cheapest lot). nil: not known, its book has to be read (AlertsToRead)
+local function PiecesUnder(id, most)
+    local price, t, _, _, gone = FT.Price(id)
+    if not price or gone then return 0 end
+    local low = FT.Hist.Lowest(id) or price
+    if low > most then return 0 end
+    local book = FT.Hist.Book(id)
+    if not (book and book.levels and book.levels[1] and book.source ~= "mastercraft") then return nil end
+    local at = book.t or 0
+    if at < (t or 0) and not (at >= t - 600 and book.levels[1][1] == math.ceil(low)) then return nil end
+    local mine, n, from = FT.Owned.MineIn(id, book), 0, nil
+    for _, lv in ipairs(book.levels) do
+        if lv[1] > most then break end
+        local q = lv[2] - (mine[lv[1]] or 0)
+        if q > 0 then n, from = n + q, from or lv[1] end
+    end
+    return n, from
+end
+
+-- the items whose alert waits for their order book: something is that cheap, and enough of it is listed in all
+function M.AlertsToRead()
+    local ids = {}
+    for id, w in pairs(FT.db.watch) do
+        if w.below and w.belowQty and PiecesUnder(id, w.below) == nil then
+            local l = FT.Hist.Latest(id)
+            if l and (l.q or w.belowQty) >= w.belowQty then ids[#ids + 1] = id end
+        end
+    end
+    table.sort(ids)
+    return ids
+end
+
+-- "Below" goes by the lots, not by the price: a cheap one is worth hearing of, though it isn't the price - or, with a quantity, only
+-- when there are so many at it (said again once fewer than half of that were left)
 function M.CheckAlerts()
     for id, w in pairs(FT.db.watch) do
         if w.above or w.below then
             local price = FT.Price(id)
             if price then
-                local state
-                if w.below and price <= w.below then
-                    state = "below"
-                elseif w.above and price >= w.above then
-                    state = "above"
-                end
-                if state and state ~= w.state then
-                    if state == "below" then
-                        Alert(id, string.format(L["fell to %s (alert: %s or less)"], FT.Money(price), FT.Money(w.below)))
+                local low = FT.Hist.Lowest(id) or price
+                local under, n, from = w.below and low <= w.below or false, nil, nil
+                if w.below and w.belowQty then
+                    n, from = PiecesUnder(id, w.below)
+                    if n then
+                        under = n >= w.belowQty * (w.state == "below" and 0.5 or 1)
                     else
-                        Alert(id, string.format(L["rose to %s (alert: %s or more)"], FT.Money(price), FT.Money(w.above)))
+                        under = w.state == "below" -- (as it was, until its order book is read)
                     end
                 end
-                w.state = state
+                local state = under and "below" or w.above and price >= w.above and "above" or nil
+                if state and state ~= w.state then
+                    if state == "above" then
+                        Alert(id, string.format(L["rose to %s (alert: %s or more)"], FT.Money(price), FT.Money(w.above)))
+                    elseif n then
+                        Alert(id, string.format(L["- %s pcs at %s or less, from %s (alert: %s pcs)"], FT.Num(n), FT.Money(w.below), FT.LotMoney(from), FT.Num(w.belowQty)))
+                    else
+                        Alert(id, string.format(L["fell to %s (alert: %s or less)"], FT.Money(low), FT.Money(w.below)))
+                    end
+                end
+                -- (not seen since you logged in: nothing new to tell, it stays as it was)
+                if state or FT.Hist.Latest(id) then w.state = state end
             end
         end
     end

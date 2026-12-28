@@ -85,7 +85,7 @@ end
 -- The version of an auction's item (its link): for the items that matter to you that can have versions (weapons and
 -- armor), when the version is known by its name - else nil
 local function VersionOf(itemID, link)
-    if not (link and FT.Var and FT.Hist.Tracked(itemID) and FT.Var.Equipment(itemID)) then return nil end
+    if not (link and FT.Var and FT.Hist.Matters(itemID) and FT.Var.Equipment(itemID)) then return nil end
     local key, known = FT.Var.FromLink(link)
     if known and FT.Var.Is(key) and FT.Var.Base(key) == itemID then return key end
     return nil
@@ -282,7 +282,7 @@ function S.AddBrowse(sum, results)
                 e.q = e.q + q
             end
             local suffix = r.itemKey.itemSuffix
-            if suffix and suffix ~= 0 and FT.Var and FT.Hist.Tracked(id) then
+            if suffix and suffix ~= 0 and FT.Var and FT.Hist.Matters(id) then
                 local key = FT.Var.FromItemKey(r.itemKey)
                 FT.Var.LearnKey(r.itemKey)
                 local v = sum.vars[key]
@@ -535,7 +535,7 @@ function S.Progress()
     elseif S.mode == "mine" then
         local n = S.queue and #S.queue or 0
         local f = n > 0 and (S.idx - 1) / n or 0
-        local text = string.format(L["My items: %d / %d"], math.min(S.idx, n), n)
+        local text = string.format(S.checking and L["Checking cheap lots: %d / %d"] or L["My items: %d / %d"], math.min(S.idx, n), n)
         if S.pausedUntil and GetTime() < S.pausedUntil then
             text = text .. "  " .. L["(paused: you are searching)"]
         elseif S.fullUntil and GetTime() < S.fullUntil then
@@ -687,7 +687,7 @@ local function ReadDeep()
     local function Versioned(id)
         local v = versioned[id]
         if v == nil then
-            v = (FT.Var and FT.Hist.Tracked(id) and FT.Var.Equipment(id)) and true or false
+            v = (FT.Var and FT.Hist.Matters(id) and FT.Var.Equipment(id)) and true or false
             versioned[id] = v
         end
         return v
@@ -878,7 +878,7 @@ end
 -- so it asks first
 function S.AskMine()
     if not NeedAH(false) then return false end
-    if S.mode then
+    if S.mode and not S.checking then
         FT.Print(L["A scan is already running."])
         return false
     end
@@ -898,6 +898,8 @@ end
 -- ids: just these items (no full scan first, however recently they were seen)
 function S.StartMine(quiet, ids)
     if not NeedAH(quiet) then return false end
+    -- (a few read by themselves, S.CheckCheap: all of yours are asked for now)
+    if S.checking and not ids then S.Stop("user", true) end
     if S.mode then
         if not quiet then FT.Print(L["A scan is already running."]) end
         return false
@@ -928,21 +930,37 @@ function S.StartMine(quiet, ids)
     return true
 end
 
--- After a full scan (ours or Auctionator's): prices suddenly far under the usual ones may be a lot or two - its list
--- doesn't tell how many there are at them. The order books of those that matter to you are read at once, quietly.
-local MAX_CHECK = 40
-function S.CheckDoubted()
-    if S.mode or FT.atrScanning or not FT.S.liveRefresh or S.AHBusy() or not NeedAH(true) then return false end
-    local ids = FT.Hist.Doubted()
-    while #ids > MAX_CHECK do table.remove(ids) end
-    if #ids == 0 or not S.StartMine(true, ids) then return false end
+-- After new prices at the auction house (a full scan, Auctionator's, another player's): one suddenly far under the usual may be
+-- a lot or two, and an alert may wait for so many pieces (Market.lua) - a list doesn't tell how many there are at the lowest
+-- price. Their order books are read at once, quietly: what alerts wait for first, each item once in five minutes at the most.
+local MAX_CHECK, CHECK_AGAIN = 40, 300
+local checkedAt = {}
+function S.CheckCheap()
+    if not NeedAH(true) then return false end
+    local ids, has, now = {}, {}, GetTime()
+    for _, list in ipairs({ FT.Market.AlertsToRead(), FT.S.liveRefresh and FT.Hist.Doubted() or {} }) do
+        for _, id in ipairs(list) do
+            if #ids < MAX_CHECK and not has[id] and now - (checkedAt[id] or -CHECK_AGAIN) >= CHECK_AGAIN then
+                has[id] = true
+                ids[#ids + 1] = id
+            end
+        end
+    end
+    if #ids == 0 then return false end
+    -- busy (a scan, a purchase in the game's window): in a moment
+    if S.mode or FT.atrScanning or S.AHBusy() then
+        FT.Debounce("cheapCheck", 5, S.CheckCheap)
+        return false
+    end
+    if not S.StartMine(true, ids) then return false end
+    for _, id in ipairs(ids) do checkedAt[id] = now end
     S.checking = true
     return true
 end
-
-FT.On("FT_SCAN_DONE", function(mode)
-    if mode == "full" or mode == "auctionator" then C_Timer.After(1, S.CheckDoubted) end
-end)
+local function CheckSoon() if FT.ahOpen then FT.Debounce("cheapCheck", 1, S.CheckCheap) end end
+FT.On("FT_SCAN_DONE", CheckSoon)
+FT.On("FT_PRICES_CHANGED", CheckSoon)
+FT.On("FT_AH_CHANGED", CheckSoon)
 
 ---------------------------------------------------------------------------
 -- Live: the item you have open, searched again every few seconds while the auction house is open (on the

@@ -65,7 +65,7 @@ local function PassFilters(id)
 end
 local page, list, countText, overview, itemView, book, center, mats
 local LEFT_W, RIGHT_W = 372, 232
-local CARDS_H = 118 -- the indicator, signal and alert cards under the charts
+local CARDS_H = 132 -- the indicator, signal and alert cards under the charts
 
 local GetSubClassInfo = (C_Item and C_Item.GetItemSubClassInfo) or GetItemSubClassInfo
 -- the categories (Core.lua: also the order of the sort by type)
@@ -789,7 +789,7 @@ local function BuildItemView(parent)
     v.ind = Card(v, L["Indicators"])
     v.sig = Card(v, L["Signal"])
     v.alert = Card(v, L["Price alert"])
-    for _, c in ipairs({ v.ind, v.sig, v.alert }) do c:SetHeight(110) end
+    for _, c in ipairs({ v.ind, v.sig, v.alert }) do c:SetHeight(CARDS_H - 8) end
     UI.OnSize(v, function(self, w, h)
         T.FitHeader()
         local cards = self.compact and 0 or CARDS_H
@@ -830,9 +830,9 @@ local function BuildItemView(parent)
     v.rsiZoneH:SetPoint("BOTTOMRIGHT")
     v.rsiMark = UI.Tex(v.rsiBar, "OVERLAY", "text", 1)
     v.rsiMark:SetSize(3, 9)
-    v.dev = IndLine(-54, L["vs average"])
-    v.vol = IndLine(-72, L["Daily volatility"])
-    v.liq = IndLine(-90, L["Liquidity"])
+    v.dev = IndLine(-57, L["vs average"])
+    v.vol = IndLine(-78, L["Daily volatility"])
+    v.liq = IndLine(-99, L["Liquidity"])
     -- TradeSkillMaster's values of the item (when on): on hover
     v.ind:EnableMouse(true)
     v.ind:SetScript("OnEnter", function(self)
@@ -857,7 +857,8 @@ local function BuildItemView(parent)
         return b, r
     end
     v.sellBadge, v.sellText = SigRow(-28, L["If you sell"])
-    v.buyBadge, v.buyText = SigRow(-64, L["If you buy"])
+    v.buyBadge, v.buyText = SigRow(-70, L["If you buy"])
+    v.buyText:SetWordWrap(true) -- (there is room for two lines under it)
     v.craft = UI.Button(v.sig, L["Recipe"], 10, 18, "default", function()
         local rs = FT.Craft.ByOutput(state.selected)
         if rs and rs[1] then FT.OpenRecipe(rs[1].key) end
@@ -866,7 +867,7 @@ local function BuildItemView(parent)
     v.craft:FitText(16)
     v.craft:SetPoint("TOPRIGHT", -6, -4)
 
-    -- alert: below / above, each in gold, silver and copper
+    -- alert: below (when others sell so many at it) / above, each in gold, silver and copper
     local function AlertRow(y, label)
         local l = UI.Text(v.alert, 11, "muted")
         l:SetPoint("TOPLEFT", 10, y - 5)
@@ -875,28 +876,46 @@ local function BuildItemView(parent)
         m:SetPoint("TOPRIGHT", -10, y)
         return m
     end
-    v.below = AlertRow(-26, L["Below"])
-    v.above = AlertRow(-52, L["Above"])
+    v.below = AlertRow(-25, L["Below"])
+    local many = UI.Text(v.alert, 11, "muted")
+    many:SetPoint("TOPLEFT", 10, -54)
+    many:SetText(L["At least"])
+    local pcs = UI.Text(v.alert, 11, "muted", "RIGHT")
+    pcs:SetPoint("TOPRIGHT", -10, -54)
+    pcs:SetText(L["pcs"])
+    v.belowQty = UI.Input(v.alert, 62, 22, "")
+    v.belowQty:SetNumeric(true)
+    v.belowQty:SetMaxLetters(6)
+    v.belowQty:SetJustifyH("RIGHT")
+    v.belowQty:SetTextInsets(4, 6, 0, 0)
+    v.belowQty:SetPoint("RIGHT", pcs, "LEFT", -6, 0)
+    v.belowQty:HookScript("OnEnter", function(self)
+        UI.TipText(self, L["At least"], L["Below: said only when others sell this many at that price or less, each. Before it is said, the item's order book is read by itself. Empty: a single lot that cheap is enough."])
+    end)
+    v.belowQty:HookScript("OnLeave", function() GameTooltip:Hide() end)
+    v.above = AlertRow(-75, L["Above"])
     v.save = UI.Button(v.alert, L["Save"], 10, 20, "primary", function()
         local id = state.selected
         if not id then return end
         local below, above = v.below:GetValue(), v.above:GetValue()
         if below == 0 then below = nil end
         if above == 0 then above = nil end
+        local qty = tonumber(v.belowQty:GetText())
         -- nothing to save and nothing saved: the item doesn't go on the watchlist for it
         if below or above or FT.db.watch[id] then
-            FT.Market.SetAlert(id, "below", below)
+            FT.Market.SetAlert(id, "below", below, qty)
             FT.Market.SetAlert(id, "above", above)
         end
         for _, m in ipairs({ v.below, v.above }) do
             for _, e in ipairs(m.boxes) do e:ClearFocus() end
         end
+        v.belowQty:ClearFocus()
         v.alertFor = nil
         T.UpdateAlert()
         FT.Market.CheckAlerts()
     end)
     v.save:FitText(24)
-    v.save:SetPoint("TOPLEFT", 10, -80)
+    v.save:SetPoint("TOPLEFT", 10, -100)
     v.save:SetTip(L["Price alert"], L["Checked after every scan. Empty = no alert."])
     v.alertText = UI.Text(v.alert, 11, "muted")
     v.alertText:SetPoint("LEFT", v.save, "RIGHT", 10, 0)
@@ -929,10 +948,17 @@ function T.UpdateAlert()
     local v = itemView
     local w = FT.db.watch[state.selected]
     local parts = {}
-    if w and w.below then parts[#parts + 1] = L["below"] .. " " .. FT.Money(w.below) end
+    if w and w.below then
+        parts[#parts + 1] = L["below"] .. " " .. FT.Money(w.below) .. (w.belowQty and " " .. string.format(L["from %s pcs"], FT.Num(w.belowQty)) or "")
+    end
     if w and w.above then parts[#parts + 1] = L["above"] .. " " .. FT.Money(w.above) end
-    v.alertText:SetText(#parts > 0 and (L["Alert when"] .. ": " .. table.concat(parts, ", ")) or FT.C("dim", L["No alert set"]))
-    UI.Fit(v.alertText, v.alertText:GetWidth(), 9, true)
+    -- in words when there is room for them (the boxes beside it say it too)
+    local what, room = table.concat(parts, ", "), v.alertText:GetWidth()
+    for _, text in ipairs(#parts > 0 and { L["Alert when"] .. ": " .. what, what, L["Alert set"] } or { FT.C("dim", L["No alert set"]) }) do
+        v.alertText:SetText(text)
+        UI.Fit(v.alertText, room, 9, true)
+        if room <= 0 or UI.WidthOf(v.alertText) <= room then break end
+    end
 end
 
 -- draw the charts of the chosen item (price; profit in money, zero in the middle); keepView: same zoom
@@ -1017,6 +1043,7 @@ function T.ShowItem(id, keepView)
         .. (tsmSold and (FT.C("dim", "  ||  ") .. FT.C("text", string.format(L["TSM ~%s/day"],
             tsmSold < 10 and string.format("%.1f", tsmSold) or FT.Num(math.floor(tsmSold + 0.5))))) or ""))
     for _, r in ipairs({ v.rsi, v.dev, v.vol, v.liq }) do
+        UI.Fit(r, v.ind:GetWidth() - 26 - 40) -- (a long one in the largest letters: never over its label)
         local room = math.max(20, v.ind:GetWidth() - 26 - r:GetStringWidth())
         UI.Fit(r.label, room)
         r.label:SetWidth(room)
@@ -1030,12 +1057,16 @@ function T.ShowItem(id, keepView)
     v.buyBadge:Set(buy, nil, buyStrength)
     v.buyText:SetText(buyReason or "")
     for _, b in ipairs({ v.sellBadge, v.buyBadge }) do UI.Fit(b.label, v.sig:GetWidth() - 84 - 26) end
+    v.buyText:SetMaxLines(0)
+    UI.FitLines({ v.buyText }, v.sig:GetWidth() - 20, 2, 10)
+    v.buyText:SetMaxLines(2)
 
     -- alert: the boxes are filled when another item is opened (and after Save), never while you type in them
-    if v.alertFor ~= id and not (v.below:HasFocus() or v.above:HasFocus()) then
+    if v.alertFor ~= id and not (v.below:HasFocus() or v.above:HasFocus() or v.belowQty:HasFocus()) then
         v.alertFor = id
         local w = FT.db.watch[id]
         v.below:SetValue(w and w.below or nil)
+        v.belowQty:SetValue(w and w.belowQty and tostring(w.belowQty) or "")
         v.above:SetValue(w and w.above or nil)
     end
     T.UpdateAlert()

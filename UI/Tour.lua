@@ -45,7 +45,7 @@ local function MakeSteps() return {
       text = L["More: the item in a window of its own - up to four at once, two items side by side. Each window has its own auction house (its chip) and a compact mode with the charts alone."],
       target = function() return Tab("market").more end },
     { title = L["The order book"], tab = "market",
-      text = L["Every listing by price, how many, by how many sellers. Click a price: how many to buy; Buy: at an auctioneer, at the server's exact price."],
+      text = L["Every listing by price, how many, by how many sellers. Click a price: all there is up to it, and no dearer; Buy: at an auctioneer, at the server's exact price."],
       target = function() return Tab("market").book end },
     { title = L["Craft"], tab = "craft", prep = function() Tab("craft").SetView("recipes") end,
       text = L["What each recipe costs with its cheapest materials (auction house, vendor or crafting it yourself), what it brings, its risks. Queue: the materials to buy for several crafts at once."],

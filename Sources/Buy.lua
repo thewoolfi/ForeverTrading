@@ -2,6 +2,10 @@
 --  * Stackable goods: the server is asked what that many of the cheapest cost right now; you see its exact
 --    price (and a warning when it is dearer than the book showed, or changed meanwhile) and confirm. As the game's
 --    own window, no more than others sell (your own lots can't be bought, and the book may be a little old).
+--  * No dearer than a price (the one clicked in the order book; issue #15, kernelplv): the server sells by the quantity,
+--    whatever it comes to - 25 at a copper, 15 of them gone meanwhile, and the rest are the next lots at 25 coppers each.
+--    So as many are asked for as there are up to that price, and when the server's price says that some are gone, the
+--    question doesn't come: it is said how many are left, the next click buys those.
 --  * Gear: the cheapest auction of exactly that version with a buyout (not yours) is found; you confirm it. Nothing
 --    under the key known for it (that version sold out since the scan): the item is looked up by name, its cheapest
 --    key searched.
@@ -54,30 +58,100 @@ local function Sanitize(price)
     return math.ceil(price / 100) * 100
 end
 
--- What the game's own window would buy of a stackable good: the cheapest `qty` not of yours, by the search results the
--- game has for it (counted as its window counts them). got, cost of them, all others sell, whether the results are
--- complete; nil: the game has no results for it
-function B.Available(itemID, qty)
-    if not (AH and AH.HasSearchResults and AH.MakeItemKey and AH.GetNumCommoditySearchResults
-        and AH.GetCommoditySearchResultInfo) then return nil end
-    local ok, has = pcall(AH.HasSearchResults, AH.MakeItemKey(itemID))
-    if not (ok and has) then return nil end
-    local left, got, cost, all = qty or 0, 0, 0, 0
-    for i = 1, AH.GetNumCommoditySearchResults(itemID) or 0 do
-        local r = AH.GetCommoditySearchResultInfo(itemID, i)
-        if r and r.quantity and r.unitPrice then
-            local free = r.quantity - (r.numOwnerItems or 0)
-            if free > 0 then
-                all = all + free
-                if left > 0 then
-                    local take = math.min(free, left)
-                    got, cost, left = got + take, cost + take * r.unitPrice, left - take
-                end
+-- What others sell of a stackable good, the cheapest first: { { price, how many }... }, and whether that is all of it - by the
+-- search results the game has for it, counted as its own window counts them. With a limit, what the server's price has told
+-- since goes before them (known), and our order book when the game has none (an item window's turn came after). nil: not known
+local known -- { id, lots, full, at }
+local function Lots(itemID, limit)
+    if limit and known and known.id == itemID and GetTime() - known.at < 10 then return known.lots, known.full end
+    local ok, has
+    if AH and AH.HasSearchResults and AH.MakeItemKey and AH.GetNumCommoditySearchResults and AH.GetCommoditySearchResultInfo then
+        ok, has = pcall(AH.HasSearchResults, AH.MakeItemKey(itemID))
+    end
+    local lots = {}
+    if ok and has then
+        for i = 1, AH.GetNumCommoditySearchResults(itemID) or 0 do
+            local r = AH.GetCommoditySearchResultInfo(itemID, i)
+            if r and r.quantity and r.unitPrice then
+                local free = r.quantity - (r.numOwnerItems or 0)
+                if free > 0 then lots[#lots + 1] = { r.unitPrice, free } end
             end
         end
+        local full = not AH.HasFullCommoditySearchResults or AH.HasFullCommoditySearchResults(itemID)
+        return lots, full and true or false
     end
-    local full = not AH.HasFullCommoditySearchResults or AH.HasFullCommoditySearchResults(itemID)
-    return got, cost, all, full and true or false
+    local book = limit and FT.Hist.Book(itemID)
+    if not (book and book.levels and book.source ~= "mastercraft" and time() - (book.t or 0) <= 60) then return nil end
+    local mine = FT.Owned.MineIn(itemID, book)
+    for _, lv in ipairs(book.levels) do
+        local free = lv[2] - (mine[lv[1]] or 0)
+        if free > 0 then lots[#lots + 1] = { lv[1], free } end
+    end
+    return lots, not book.partial
+end
+
+-- What the game's own window would buy of a stackable good: the cheapest `qty` not of yours - none over the limit, when there
+-- is one. got, cost of them, all others sell (up to the limit), whether that is all there are; nil: not known
+function B.Available(itemID, qty, limit)
+    local lots, full = Lots(itemID, limit)
+    if not lots then return nil end
+    local left, got, cost, all = qty or 0, 0, 0, 0
+    for _, l in ipairs(lots) do
+        if limit and l[1] > limit then
+            full = true
+            break
+        end
+        local take = math.min(l[2], left)
+        got, cost, left, all = got + take, cost + take * l[1], left - take, all + l[2]
+    end
+    return got, cost, all, full
+end
+
+-- what `n` of these lots cost once the first `gone` pieces aren't there any more; nil: not that many known
+local function CostAfter(lots, gone, n)
+    local cost = 0
+    for _, l in ipairs(lots) do
+        local here = math.max(0, l[2] - gone)
+        gone = math.max(0, gone - l[2])
+        local take = math.min(here, n)
+        cost, n = cost + take * l[1], n - take
+        if n == 0 then return cost end
+    end
+    return nil
+end
+local function After(lots, gone)
+    local out = {}
+    for _, l in ipairs(lots) do
+        if l[2] > gone then out[#out + 1] = { l[1], l[2] - gone } end
+        gone = math.max(0, gone - l[2])
+    end
+    return out
+end
+
+-- The server asks `total` for p.qty of them: is every one within the limit? It doesn't say which lots these are; but whoever
+-- buys takes the cheapest first, so of those known when you clicked as many are gone since as makes the next ones cost that
+-- much. true and how many are gone; false, how many are left within the limit and how many are gone (nil: can't be told)
+local function Within(p, total)
+    local under, all = 0, p.full
+    for _, l in ipairs(p.lots or {}) do
+        if l[1] > p.limit then
+            all = true
+            break
+        end
+        under = under + l[2]
+    end
+    -- (there may be more of them than known: by their price together)
+    if not (p.lots and all) then return total <= p.qty * p.limit end
+    local gone, most = 0, under
+    while gone < most do
+        local half = math.floor((gone + most) / 2)
+        local cost = CostAfter(p.lots, half, p.qty)
+        if cost and cost < total then gone = half + 1 else most = half end
+    end
+    if under - gone >= p.qty and total <= p.qty * p.limit then return true, gone end
+    local cost = CostAfter(p.lots, gone, p.qty)
+    if cost and (cost == total or gone == under and cost < total) then return false, under - gone, gone end
+    return false
 end
 
 -- Stackable goods are bought by quantity (the cheapest first), gear one auction at a time.
@@ -116,6 +190,42 @@ local function Done(refresh)
     local p = pending
     pending = nil
     if refresh and p then ReadAgain(p) end
+end
+
+-- its lots looked at again for the next click: once a second at the most (the game allows a hundred searches a minute)
+local lookedAt = 0
+local function Look(p)
+    if not FT.ahOpen or GetTime() - lookedAt < 1 then return end
+    lookedAt = GetTime()
+    if FT.S.liveRefresh then return ReadAgain(p) end
+    local S = FT.Scanner
+    S.sending = true
+    pcall(AH.SendSearchQuery, (S.KeyFor(p.itemID)), PriceSort(), false)
+    S.sending = false
+end
+-- new results: they go before what the server's price told
+local function News(itemID) if known and known.id == itemID then known = nil end end
+FT.On("COMMODITY_SEARCH_RESULTS_UPDATED", News)
+FT.On("COMMODITY_SEARCH_RESULTS_ADDED", News)
+
+-- the server's price is over the limit: not asked about - how many are left within it is said, the next click is for those
+local function Over(p, total, left, gone)
+    pending = nil
+    FT.UI.CloseConfirm(p)
+    if Game.CancelCommoditiesPurchase then pcall(Game.CancelCommoditiesPurchase) end
+    local at = FT.LotMoney(p.limit)
+    if left then
+        known = { id = p.itemID, lots = After(p.lots, gone), full = p.full, at = GetTime() }
+        if left > 0 then
+            FT.Print(string.format(L["At %s or less only %s are left, the others were bought meanwhile: press Buy again."], at, FT.Num(left)))
+        else
+            FT.Print(string.format(L["At %s or less there are none left: they were bought meanwhile."], at))
+        end
+    else
+        FT.Print(string.format(L["Not all of them cost %s or less any more: the lots changed. Press Buy again in a moment."], at))
+    end
+    Log(p, "limit", { limit = p.limit, total = total, left = left })
+    Look(p)
 end
 
 -- the server has WAIT seconds to answer, or the purchase is dropped (not while the question waits for you)
@@ -167,8 +277,9 @@ local function Dearer(p, unit)
     return ""
 end
 
--- Buy: qty of itemID (gear: one auction); expectedUnit: what the book showed, to warn when it went up
-function B.Start(itemID, qty, expectedUnit)
+-- Buy: qty of itemID (gear: one auction); expectedUnit: what the book showed, to warn when it went up; limit: no dearer than
+-- that each (nil: whatever they cost)
+function B.Start(itemID, qty, expectedUnit, limit)
     if not B.Possible() then
         FT.Print(FT.House.Why(L["Talk to an auctioneer to buy."]))
         return false
@@ -197,14 +308,17 @@ function B.Start(itemID, qty, expectedUnit)
     FT.Scanner.otherAt = held
     local p
     if commodity then
-        p = { kind = "commodity", itemID = itemID, qty = qty, expected = expectedUnit, held = held }
+        p = { kind = "commodity", itemID = itemID, qty = qty, expected = expectedUnit, held = held, limit = limit }
         -- as the game's window: no more than others sell now (the server refuses more - "the price isn't available")
-        local got, cost, all, full = B.Available(itemID, qty)
+        local got, cost, all, full = B.Available(itemID, qty, limit)
+        if limit then p.lots, p.full = Lots(itemID, limit) end
         local unit
         if got then
             if got == 0 and full then
-                FT.Print(L["None of it for sale by others right now (your own lots can't be bought)."])
-                Log(p, "none", { all = all })
+                FT.Print(limit and string.format(L["Nobody else sells it at %s or less right now."], FT.LotMoney(limit))
+                    or L["None of it for sale by others right now (your own lots can't be bought)."])
+                Log(p, "none", { all = all, limit = limit })
+                if limit then Look(p) end
                 return false
             end
             if got < qty and full then p.asked, qty, p.qty = qty, got, got end
@@ -228,7 +342,7 @@ function B.Start(itemID, qty, expectedUnit)
     else
         local S = FT.Scanner
         local key, how = S.KeyFor(itemID)
-        p = { kind = "item", itemID = itemID, qty = 1, expected = expectedUnit, key = key, how = how, held = held }
+        p = { kind = "item", itemID = itemID, qty = 1, expected = expectedUnit, key = key, how = how, held = held, limit = limit }
         -- a version of an item: only that version (its suffix) when looked up by name
         if FT.Var and FT.Var.Is(itemID) then p.base, p.suffix = FT.Var.Base(itemID), FT.Var.Suffix(itemID) end
         pending = p
@@ -265,6 +379,11 @@ FT.On("COMMODITY_PRICE_UPDATED", function(unit, total)
     local before = p.total
     -- the same price again after you confirmed: nothing to ask (the purchase goes on)
     if p.confirmed and before == total then return end
+    if p.limit then
+        local ok, a, b = Within(p, total)
+        if not ok then return Over(p, total, a, b) end
+        p.gone = a
+    end
     p.unit, p.total = unit, total
     -- a new price after you confirmed: the server asks again
     p.confirmed = false
@@ -281,10 +400,14 @@ FT.On("COMMODITY_PRICE_UPDATED", function(unit, total)
     if changed then
         text = text .. "\n\n" .. FT.C("down", string.format(L["The price changed: it was %s, now %s."], FT.Money(before), FT.Money(total)))
     else
-        text = text .. Dearer(p, unit)
+        -- (by what they cost together: the price of one is told in whole coppers, 55 for 35 is 2 each)
+        text = text .. Dearer(p, total / p.qty)
     end
     -- fewer than you asked for: as many as others sell now
-    if p.asked then
+    if p.asked and p.limit then
+        text = text .. "\n\n" .. FT.C("accent", string.format(L["At %s or less only %s are for sale now (you asked for %s)."],
+            FT.LotMoney(p.limit), FT.Num(p.qty), FT.Num(p.asked)))
+    elseif p.asked then
         text = text .. "\n\n" .. FT.C("accent", string.format(L["Only %s for sale by others now (you asked for %s)."], FT.Num(p.qty), FT.Num(p.asked)))
     end
     Ask(p, text, changed)
@@ -328,6 +451,10 @@ FT.On("COMMODITY_PURCHASE_SUCCEEDED", function()
     local p = pending
     if not (p and p.kind == "commodity" and p.confirmed) then return end
     FT.Print(string.format(L["Bought: %s x %s for %s."], FT.Num(p.qty), Name(p.itemID), FT.Money(p.total)))
+    -- what is left of the lots known, until they are read again
+    if p.limit and p.lots then
+        known = { id = p.itemID, lots = After(p.lots, (p.gone or 0) + p.qty), full = p.full, at = GetTime() }
+    end
     Done(true)
 end)
 
@@ -402,13 +529,20 @@ local function OnItemResults(itemKey)
         end
         return -- more results may come
     end
+    if p.limit and best.buyoutAmount > p.limit then
+        pending = nil
+        FT.Print(string.format(L["Its cheapest auction is %s now, over your %s: not bought."], FT.LotMoney(best.buyoutAmount), FT.LotMoney(p.limit)))
+        Log(p, "limit", { limit = p.limit, total = best.buyoutAmount })
+        return
+    end
     p.auctionID, p.price = best.auctionID, best.buyoutAmount
     if GetMoney() < p.price then
         FT.Print(string.format(L["Not enough gold: %s needed."], FT.Money(p.price)))
         pending = nil
         return
     end
-    local what = best.itemLink or Name(p.itemID)
+    -- (its link has no name while the game is loading the item)
+    local what = best.itemLink and FT.LinkText(best.itemLink, p.itemID, 40) or Name(p.itemID)
     local text = string.format(L["Buy out %s for %s?"], what, FT.Money(p.price)) .. "\n"
         .. L["Its cheapest auction with a buyout right now."] .. Dearer(p, p.price)
     Ask(p, text, false)

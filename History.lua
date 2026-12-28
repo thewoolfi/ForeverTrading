@@ -78,10 +78,18 @@ local function ItemOf(key)
     return key
 end
 
-function H.Tracked(itemID)
-    if FT.S.trackAll then return true end
+-- it matters to you - your recipes and their materials, the watchlist, what you own, what you opened - or is a version of
+-- such an item: whatever "intraday history for every item" says
+function H.Matters(itemID)
     if not universe then H.RebuildUniverse() end
     return universe[ItemOf(itemID)] == true
+end
+
+-- every observation of it is kept: it matters to you, or that setting is on - for every item, but not for every version of
+-- one (tens of thousands of them: H.Weight)
+function H.Tracked(itemID)
+    if FT.S.trackAll and not (type(itemID) == "number" and itemID < 0) then return true end
+    return H.Matters(itemID)
 end
 
 function H.EachTracked(fn)
@@ -406,24 +414,29 @@ local pricesSource
 local function FirePricesChanged() FT.Fire("FT_PRICES_CHANGED", pricesSource) end
 
 ---------------------------------------------------------------------------
--- One cheap lot isn't the price. With the order book: a few lots far under the rest are passed over. With the lowest
--- price alone (a browse list, another player's prices): one far under the usual is doubted - the price stays what it
--- was - until its order book is read, or a look an hour later still finds it low. Only of the items that matter to you:
--- theirs are read right after the scan (Scanner.lua) - and most sudden falls are real, so nothing is held back for long.
+-- One cheap lot isn't the price (Dragoy, issue #16: nabokov93). With the order book: a few lots far under the rest are passed
+-- over. With the lowest price alone (a browse list, another player's prices): one far under the usual is doubted - the price
+-- stays what it was - until its order book is read, or a look an hour later still finds it low. Only of the goods that matter
+-- to you: theirs are read right after the scan (Scanner.lua) - and most sudden falls are real, so nothing is held back for long.
+-- ("Intraday history for every item" doesn't make them matter: hundreds a scan would keep an old price, and nobody reads them.)
+-- How many are a few: up to so many percent of all that is listed (Settings > Signals; 0: every lot counts).
 ---------------------------------------------------------------------------
-local FEW = 0.03         -- the bottom of an order book: up to this much of all that is listed...
-local FEW_UNDER = 0.2    -- ...is passed over when it is cheaper than the rest by more than this
+local FEW_UNDER = 0.2    -- the few are passed over when they are cheaper than the rest by more than this
 local SUDDEN = 0.6       -- a lowest price alone: doubted under this much of the last price and of the usual one
 local STANDS = 3600      -- still low this much later: it is the price
 local USUAL_DAYS = 3     -- the last price older than this says nothing about today's
+local DOUBT_DAYS = 86400 -- a doubt older than this is another one
+
+local function Few() return (FT.S and FT.S.fewLots or 3) / 100 end
 
 -- the price by an order book's levels (cheapest first), and its cheapest lot when that isn't the price
 function H.BookPrice(levels)
-    local all, sum, solid = 0, 0, nil
+    local all, sum, solid, few = 0, 0, nil, Few()
+    if few <= 0 then return levels[1][1] end
     for _, lv in ipairs(levels) do all = all + lv[2] end
     for _, lv in ipairs(levels) do
         sum = sum + lv[2]
-        if sum > all * FEW then
+        if sum > all * few then
             solid = lv[1]
             break
         end
@@ -450,15 +463,16 @@ local function Doubt(itemID, p, t)
     local r = FT.R()
     local since = r.doubts and r.doubts[itemID]
     local tr = Today(itemID)
-    local usual = tr and p < tr.c * SUDDEN and FT.Day(t) - tr.d <= USUAL_DAYS and H.Tracked(itemID)
-        and UsualClose(itemID, tr)
+    -- (gear sells one by one: its cheapest lot is the price)
+    local usual = tr and p < tr.c * SUDDEN and Few() > 0 and FT.Day(t) - tr.d <= USUAL_DAYS and H.Matters(itemID)
+        and not (FT.Var and FT.Var.Equipment(ItemOf(itemID))) and UsualClose(itemID, tr)
     local low = usual and p < usual * SUDDEN or false
     if tr and Minutes(t) < tr.m then return low end -- older than what we have
     if not low then
         if since then r.doubts[itemID] = nil end
         return false
     end
-    if not since then
+    if not since or t - since > DOUBT_DAYS then
         r.doubts = r.doubts or {}
         r.doubts[itemID] = t
         return true
@@ -528,10 +542,10 @@ end
 
 -- the prices seen since `since` (the newest of each item; not of its versions): fn(itemID, price, listed, t)
 function H.EachSince(since, fn)
-    local m0 = Minutes(since)
+    local m0, doubts = Minutes(since), FT.R().doubts or {}
     for itemID in pairs(FT.R().today) do
-        -- a version (Variants.lua: a negative key) is not given away
-        if type(itemID) == "number" and itemID > 0 then
+        -- a version (Variants.lua: a negative key) is not given away, nor a price in doubt: it is an old one
+        if type(itemID) == "number" and itemID > 0 and not doubts[itemID] then
             local l = latest[itemID]
             if l and l.p and l.t >= since then
                 if not l.gone then fn(itemID, l.p, l.q, l.t) end
@@ -558,6 +572,8 @@ function H.Gone(itemID, t, source)
         p = last and last.c
     end
     latest[itemID] = { p = p, q = 0, n = 0, t = t or time(), source = source or "full", gone = true }
+    local r = FT.R()
+    if r.doubts then r.doubts[itemID] = nil end
     H.MarkChanged(nil, itemID)
 end
 
@@ -741,15 +757,15 @@ FT.On("FT_READY", PruneAll)
 ---------------------------------------------------------------------------
 -- One auction house's saved data kept under two names (Core.lua, AdoptUnknown): put together, before any of it is read
 ---------------------------------------------------------------------------
--- two texts of "key,...;" records in the order of their keys (a day, a time); of a key in both a's stays (`all`: both)
-local function JoinRecords(a, b, all)
+-- two texts of "key,...;" records in the order of their keys (a day, a time); of a key in both a's stays
+local function JoinRecords(a, b)
     if not a or a == "" then return b end
     if not b or b == "" then return a end
     local list, have = {}, {}
     for i, text in ipairs({ a, b }) do
         for rec in text:gmatch("[^;]+") do
             local key = rec:match("^%w+")
-            if key and (all or (have[key] or i) == i) then
+            if key and (have[key] or i) == i then
                 have[key] = i
                 list[#list + 1] = { at = Dec(key), n = #list, rec = rec }
             end
@@ -764,6 +780,8 @@ local function JoinRecords(a, b, all)
     return table.concat(parts, ";") .. ";"
 end
 
+-- what is put together by its own rule: nothing more of it is taken as it lies
+local JOINED = { days = true, today = true, snaps = true, books = true, sales = true, meta = true, scans = true, journalSeen = true }
 -- `from`'s data into `into`'s, a day or a time in both stays as `into` has it; returns `into`
 function H.JoinRealms(into, from)
     local function Each(field, join)
@@ -789,10 +807,10 @@ function H.JoinRealms(into, from)
         return newer and theirs or ours
     end)
     -- an open day must be after the finished ones: an older one joins them
-    for id in pairs(from.days or {}) do
-        local tr, last = ParseToday(into.today[id]), into.days[id]:sub(-60):match("(%w+),[^;]*;$")
+    for id, text in pairs(into.days) do
+        local tr, last = ParseToday(into.today[id]), text:sub(-60):match("(%w+),[^;]*;$")
         if tr and last and Dec(last) >= tr.d then
-            into.days[id], into.today[id] = JoinRecords(into.days[id], DayRecord(tr) .. ";"), nil
+            into.days[id], into.today[id] = JoinRecords(text, DayRecord(tr) .. ";"), nil
         end
     end
     Each("books", function(ours, theirs)
@@ -809,18 +827,14 @@ function H.JoinRealms(into, from)
     table.sort(scans, function(x, y) return (x.t or 0) < (y.t or 0) end)
     while #scans > 300 do table.remove(scans, 1) end
     into.scans = scans
-    -- the deals journal: every event of both (one of them not put right yet: both looked through again, Journal.lua)
-    if into.journal and from.journal then
-        into.journal = JoinRecords(into.journal, from.journal, true)
-        into.journalV = math.min(into.journalV or 1, from.journalV or 1)
-        from.journalV = nil
-    end
+    -- the deals journal: every deal of both, once
+    if into.journal or from.journal then FT.Journal.Join(into, from) end
     -- the rest (the craft queue, the carry list, users met...): what `into` lacks
     for field, theirs in pairs(from) do
         local ours = into[field]
         if ours == nil then
             into[field] = theirs
-        elseif type(ours) == "table" and type(theirs) == "table" and field ~= "scans" then
+        elseif type(ours) == "table" and type(theirs) == "table" and not JOINED[field] then
             for k, v in pairs(theirs) do
                 if ours[k] == nil then ours[k] = v end
             end
@@ -1001,7 +1015,10 @@ end
 FT.On("PLAYER_LOGOUT", function()
     if not FT.db then return end
     local n, ms = H.FlushAll()
-    FT.db.perfLogout = { n = n, ms = ms }
+    local t0 = FT.Clock()
+    local ok, weight = pcall(H.Lighten)
+    if not ok then geterrorhandler()(weight) end
+    FT.db.perfLogout = { n = n, ms = ms, weight = ok and weight or nil, weighMs = FT.Clock() - t0 }
 end)
 
 -- forget all of our history of this server (of the auction house on)
@@ -1027,13 +1044,6 @@ end
 ---------------------------------------------------------------------------
 -- Items long gone from the auction house: their history out (a smaller saved file, a quicker login)
 ---------------------------------------------------------------------------
--- an item that matters to you (your recipes and their materials, watchlist, what you own, what you opened):
--- kept whatever "intraday history for every item" says
-local function Matters(itemID)
-    if not universe then H.RebuildUniverse() end
-    return universe[ItemOf(itemID)] == true
-end
-
 -- the last day an item was seen in an auction house's data (`s`: that house's session caches, if any)
 local function LastDay(r, s, itemID)
     local tr = (s and s.today[itemID]) or ParseToday(r.today[itemID])
@@ -1063,7 +1073,7 @@ function H.DropUnseen(days, remove)
             end
             for _, id in ipairs(ids) do
                 local d = LastDay(r, s, id)
-                if d and d < cutoff and not Matters(id) then
+                if d and d < cutoff and not H.Matters(id) then
                     items = items + 1
                     chars = chars + #(r.today[id] or "") + #(r.days[id] or "") + #(r.snaps and r.snaps[id] or "")
                         + #(r.books and r.books[id] or "") + #(r.sales and r.sales[id] or "")
@@ -1093,6 +1103,195 @@ function H.DropUnseen(days, remove)
     end
     return items, chars
 end
+
+---------------------------------------------------------------------------
+-- How much the game can load. To it the saved file is one piece of Lua, and one piece holds at most 262143 different numbers
+-- and texts: with one more it isn't read at all, and all that is in it is lost. So it is weighed before the game writes it,
+-- and what matters least goes when it comes near that. (1.1.7 - 1.1.2027 with "intraday history for every item" on: every
+-- version of every piece of gear was kept too, 42 000 of them - from 63% to 85% of it in two days.)
+---------------------------------------------------------------------------
+H.MOST = 262143
+local SAFE = 0.9
+local VERSIONS_KEPT = 3000 -- versions of gear that don't matter to you: at most so many, the ones seen last
+local NAMES_KEPT = 5000    -- names of versions learned: above this only of those kept
+local UNSEEN = { 60, 30, 14, 7 } -- days
+
+-- the different numbers and texts in the saved data
+function H.Weight(data)
+    local seen, n = {}, 0
+    local function Walk(t)
+        for k, v in pairs(t) do
+            if not seen[k] then seen[k], n = true, n + 1 end
+            local kind = type(v)
+            if kind == "table" then
+                Walk(v)
+            elseif (kind == "string" or kind == "number") and not seen[v] then
+                seen[v], n = true, n + 1
+            end
+        end
+    end
+    Walk(data)
+    return n
+end
+
+local ALL = { "today", "days", "snaps", "books", "sales", "listed" }
+local MORE = { "snaps", "books", "sales", "listed" } -- without the day candles
+local function Drop(r, id, stores)
+    for _, f in ipairs(stores) do
+        if type(r[f]) == "table" then r[f][id] = nil end
+    end
+end
+-- the items (keys) of an auction house's saved data
+local function Keys(r)
+    local ids, seen = {}, {}
+    for _, f in ipairs(ALL) do
+        for id in pairs(type(r[f]) == "table" and r[f] or {}) do
+            if not seen[id] then
+                seen[id] = true
+                ids[#ids + 1] = id
+            end
+        end
+    end
+    return ids
+end
+local function IsVersion(id) return type(id) == "number" and id < 0 end
+
+-- the versions of gear that don't matter to you, of this server and side (what matters elsewhere isn't known here): the
+-- days they were seen last, the newest first, as many whole days as fit VERSIONS_KEPT; the others go
+local function DropVersions(most)
+    for _, house in ipairs({ "faction", "neutral" }) do
+        local r = FT.db.realms[FT.HouseKey(house)]
+        if r and r.today and r.days then
+            local byDay, days, n = {}, {}, 0
+            for _, id in ipairs(Keys(r)) do
+                if IsVersion(id) and not H.Matters(id) then
+                    local d = LastDay(r, nil, id) or 0
+                    if not byDay[d] then byDay[d], days[#days + 1] = {}, d end
+                    table.insert(byDay[d], id)
+                    n = n + 1
+                end
+            end
+            if n > most then
+                table.sort(days, function(a, b) return a > b end)
+                local kept, full = 0, false
+                for _, d in ipairs(days) do
+                    full = full or kept + #byDay[d] > most
+                    if full then
+                        for _, id in ipairs(byDay[d]) do Drop(r, id, ALL) end
+                    else
+                        kept = kept + #byDay[d]
+                    end
+                end
+                FT.Debug("versions of gear:", n, "that don't matter to you, kept", kept)
+            end
+        end
+    end
+end
+
+-- the names (and item levels) learned of versions nowhere kept, when there are very many
+local function DropNames(most)
+    local tables = { FT.db.vlevel }
+    for _, t in pairs(FT.db.vnames or {}) do tables[#tables + 1] = t end
+    local many = false
+    for _, t in ipairs(tables) do
+        local n = 0
+        for _ in pairs(t) do n = n + 1 end
+        many = many or n > most
+    end
+    if not many then return end
+    local kept = {}
+    for _, r in pairs(FT.db.realms) do
+        for _, f in ipairs({ "today", "days" }) do
+            for id in pairs(type(r[f]) == "table" and r[f] or {}) do kept[id] = true end
+        end
+    end
+    for _, inv in pairs(FT.db.inv or {}) do
+        for _, f in ipairs({ "bagsV", "bankV", "mailV" }) do
+            for id in pairs(type(inv) == "table" and inv[f] or {}) do kept[id] = true end
+        end
+    end
+    for _, t in ipairs(tables) do
+        for id in pairs(t) do
+            if not kept[id] and not H.Matters(id) then t[id] = nil end
+        end
+    end
+end
+
+-- what your characters of any server and side have, can make and need for it (H.Matters knows those of this side)
+local function Everywhere()
+    local set = {}
+    local function Add(id) if type(id) == "number" then set[ItemOf(id)] = true end end
+    local function List(t) return type(t) == "table" and t or {} end
+    for _, inv in pairs(List(FT.db.inv)) do
+        for _, f in ipairs({ "bags", "bank", "mail" }) do
+            for id in pairs(List(List(inv)[f])) do Add(id) end
+        end
+    end
+    for _, profs in pairs(List(FT.db.recipes)) do
+        for _, data in pairs(List(profs)) do
+            for _, recipe in ipairs(List(List(data).list)) do
+                Add(recipe.output)
+                for _, part in ipairs(List(recipe.reagents)) do Add(part.itemID) end
+            end
+        end
+    end
+    return set
+end
+
+-- Before the saved data is written: what the versions of gear take too much, then - only when the file comes near the most
+-- the game can load - what matters least, step by step. Returns what it weighs then.
+function H.Lighten()
+    DropVersions(VERSIONS_KEPT)
+    DropNames(NAMES_KEPT)
+    local most = H.MOST * SAFE
+    local n = H.Weight(FT.db)
+    if n <= most then return n end
+    local was = n
+    local here = { [FT.HouseKey("faction")] = true, [FT.HouseKey("neutral")] = true }
+    local yours = Everywhere()
+    local function Other(id) return not (H.Matters(id) or yours[ItemOf(id)]) end
+    local function Each(fn)
+        for key, r in pairs(FT.db.realms) do
+            if type(r) == "table" and type(r.today) == "table" and type(r.days) == "table" then
+                for _, id in ipairs(Keys(r)) do fn(r, id, here[key]) end
+            end
+        end
+    end
+    local steps = {
+        -- within the day, order books, sales: of the items that don't matter to you, here - then of the other servers' and sides'
+        function() Each(function(r, id, mine) if mine and Other(id) then Drop(r, id, MORE) end end) end,
+        function()
+            DropVersions(0)
+            DropNames(0)
+        end,
+        function() Each(function(r, id, mine) if not mine and Other(id) then Drop(r, id, IsVersion(id) and ALL or MORE) end end) end,
+    }
+    -- the items long not seen, wherever
+    for _, days in ipairs(UNSEEN) do
+        steps[#steps + 1] = function()
+            local cutoff = FT.Day() - days
+            Each(function(r, id) if Other(id) and (LastDay(r, nil, id) or 0) < cutoff then Drop(r, id, ALL) end end)
+        end
+    end
+    -- very many servers looked at this week: here is what counts
+    steps[#steps + 1] = function() Each(function(r, id, mine) if not mine and Other(id) then Drop(r, id, ALL) end end) end
+    for _, step in ipairs(steps) do
+        step()
+        n = H.Weight(FT.db)
+        if n <= most then break end
+    end
+    FT.db.lightened = { t = time(), from = was, to = n } -- (said at the next login)
+    return n
+end
+
+FT.On("FT_READY", function()
+    local x = FT.db.lightened
+    if not x then return end
+    FT.db.lightened = nil
+    C_Timer.After(8, function()
+        FT.Print(FT.L["The saved history had grown nearly too big for the game to load: the oldest of what doesn't matter to you was removed. Your recipes' items, the watchlist and what you own keep theirs."])
+    end)
+end)
 
 -- items with history, and the size of what is saved (characters)
 function H.Footprint()

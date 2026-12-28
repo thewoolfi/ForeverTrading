@@ -11,7 +11,7 @@ local L = FT.L
 local T = {}
 FT.Tabs.sell = T
 
-local LEFT_W, RIGHT_W = 400, 232
+local LEFT_W, RIGHT_W = 440, 232
 local page, list, form, book, center, totalText
 -- the chip that shows the items you never sell (FT.IsHidden)
 local hiddenChip
@@ -57,25 +57,40 @@ end
 ---------------------------------------------------------------------------
 -- The bags
 ---------------------------------------------------------------------------
--- the rows of your bags: the items you never sell (FT.IsHidden) left out unless asked for; their worth and how many
--- were left out
+-- a row's price, worth and signal as they are now
+local function Priced(e)
+    local key = PK(e)
+    -- (the cheapest lot's; with the guard on not that of lots far too cheap to count)
+    local g = key and FT.Owned.Guard(key)
+    local price = g and g.price or key and FT.Price(key)
+    e.price = price
+    e.value = price and price * e.count or nil
+    e.hidden = FT.IsHidden(e.id)
+    -- the same signal as the marks on the items in your bags (UI/Extras.lua); none for an item never sold
+    if key and not e.hidden then
+        e.signal, e.strength, e.reason = FT.An.HoldingSignal(key)
+    else
+        e.signal, e.strength, e.reason = "NODATA", 0, nil
+    end
+end
+
+-- what all of it is worth, without the items you never sell
+local function ShowWorth()
+    local sum = 0
+    for _, e in ipairs(entries) do
+        if e.value and not e.hidden then sum = sum + e.value end
+    end
+    totalText:SetText(sum > 0 and string.format(L["worth %s"], FT.Money(sum, "short")) or "")
+end
+
+-- the rows of your bags: the items you never sell (FT.IsHidden) left out unless asked for, and how many were
 local function Rows()
     entries = FT.BagItems()
-    local out, sum, hidden = {}, 0, 0
+    local out, hidden = {}, 0
     local search = state.search ~= "" and FT.Fold(state.search) or nil
     for _, e in ipairs(entries) do
-        local key = PK(e)
-        local price = key and FT.Price(key)
-        e.price = price
-        e.value = price and price * e.count or nil
-        e.hidden = FT.IsHidden(e.id)
-        -- the same signal as the marks on the items in your bags (UI/Extras.lua); none for an item never sold
-        if key and not e.hidden then
-            e.signal, e.strength, e.reason = FT.An.HoldingSignal(key)
-        else
-            e.signal, e.strength, e.reason = "NODATA", 0, nil
-        end
-        if e.hidden then hidden = hidden + 1 elseif e.value then sum = sum + e.value end
+        Priced(e)
+        if e.hidden then hidden = hidden + 1 end
         local name = FT.Name(e.id)
         if (not e.hidden or state.showHidden) and (not search or (name and FT.Fold(name):find(search, 1, true))) then
             out[#out + 1] = e
@@ -99,7 +114,7 @@ local function Rows()
             return tostring(KeyOf(a)) < tostring(KeyOf(b))
         end)
     end
-    return out, sum, hidden
+    return out, hidden
 end
 
 local function NameCell(row)
@@ -149,7 +164,7 @@ local function BuildList(p)
     local cols = {
         UI.TypeSortColumn({ key = "name", title = L["Item"], width = "fill", sort = "name", make = NameCell, cellHeight = 24 }),
         { key = "count", title = L["Qty"], width = 42, justify = "RIGHT", sort = "count" },
-        { key = "price", title = L["Price"], width = 70, justify = "RIGHT", sort = "price" },
+        { key = "price", title = L["Price"], width = 84, justify = "RIGHT", sort = "price" },
         { key = "signal", title = L["Signal"], width = 80, justify = "CENTER", sort = "signal",
             make = function(row) return UI.Badge(row, 78, 18) end, cellHeight = 18 },
     }
@@ -187,7 +202,7 @@ local function BuildList(p)
             c.text:SetText((e.gear and FT.LinkText(e.link, PK(e) or e.id) or FT.ItemText(e.id)) .. (e.repost and FT.C("accent", " " .. L["post again"]) or "")
                 .. (e.carry and FT.C("accent", " " .. L["brought"]) or "") .. (e.hidden and FT.C("dim", " " .. L["never sold"]) or ""))
             row.cells.count:SetText(FT.Num(e.count))
-            row.cells.price:SetText(e.price and FT.Money(e.price, "short") or FT.C("dim", "—"))
+            row.cells.price:SetText(e.price and FT.LotMoney(e.price) or FT.C("dim", "—"))
             row.cells.signal:Set(e.signal, nil, e.strength)
         end,
         isSelected = function(e) return KeyOf(e) == state.key end,
@@ -219,10 +234,10 @@ function T.RefreshList()
     if not list then return end
     if hiddenChip then hiddenChip:SetShown(false) end
     if state.view == "owned" then return T.RefreshOwned() end
-    local rows, sum, hidden = Rows()
+    local rows, hidden = Rows()
     list:SetEmptyText(state.search ~= "" and L["Nothing matches"] or L["Nothing in your bags the auction house would take."])
     list:SetItems(bagsSort:Shown(rows), true)
-    totalText:SetText(sum > 0 and string.format(L["worth %s"], FT.Money(sum, "short")) or "")
+    ShowWorth()
     -- the items never sold: the chip that shows them (none of them in your bags: no chip, and shown again as before)
     if hidden == 0 then state.showHidden = false end
     if hiddenChip then
@@ -448,18 +463,28 @@ function T.MaxQty(e)
     return e.count
 end
 
+-- what is listed (FT.Owned.Market); with the guard on the others' first lot that counts, a lot or two before it left out
+local function MarketOf(key, g)
+    local m = FT.Owned.Market(key, g and g.counts)
+    if m and m.low and g and g.price and g.price > m.low then m.low = g.price end
+    return m
+end
+
 -- The price of a posting (gear: of its version; a version not seen: none). To begin with (how: nil) the others' cheapest,
 -- the same price: at one price the auction house sells the lot posted later first - going under it brings nothing, and
 -- under your own lots least of all. When the cheapest is yours: the fair price as far as it is between yours and the
 -- others' (their only lot may be at a wild price), when only yours are listed: as yours. A button: a copper under the
 -- others' cheapest ("under"), as the cheapest, whoever's it is ("same"), the fair price ("fair"). None listed: the fair
--- price, else the last one known.
+-- price, else the last one known. With the guard on (FT.Owned.Guard) lots far too cheap don't count, and when most of what is
+-- listed is that cheap there is no price to begin with: it is yours to say, a button does it.
 local function Suggestion(e, how)
     local key = PK(e)
     if not key then return nil end
-    local fair = FT.An.Stats(key).fair
-    local m = how ~= "fair" and FT.Owned.Market(key) or nil
-    if not m then return FT.Sell.Price(fair or (FT.Price(key))) end
+    local g = FT.Owned.Guard(key)
+    if g and g.most and not how then return nil end
+    local fair = g and g.usual or FT.An.Stats(key).fair
+    local m = how ~= "fair" and MarketOf(key, g) or nil
+    if not (m and (m.low or m.mine)) then return FT.Sell.Price(fair or (FT.Price(key))) end
     if how == "same" then return FT.Sell.Price(m.mine or m.low) end
     if how == "under" then return FT.Sell.Price(m.low and m.low - 1 or m.mine) end
     if m.mine and m.low and m.mine < m.low then
@@ -468,62 +493,102 @@ local function Suggestion(e, how)
     return FT.Sell.Price(m.low or m.mine)
 end
 
--- what to watch out for at this price; severe: a reason to slow the click down
-local function Warnings(e, unit)
+-- what you get of a sale: the auction house keeps its cut, whole coppers
+local function Net(total)
+    return total - math.floor(total * FT.Cut())
+end
+
+-- the lots the guard passed over, or that most of what is listed is that cheap. empty: no price is set yet
+local function Passed(g, empty)
+    if not g.most and g.byVendor then
+        return string.format(L["Passed over: %s pcs from %s - a vendor pays more (%s)."], FT.Num(g.skipped), FT.LotMoney(g.from), FT.LotMoney(g.vendor))
+    elseif not g.most then
+        return string.format(L["Passed over as far too cheap: %s pcs from %s (a bait or a slip)."], FT.Num(g.skipped), FT.LotMoney(g.from))
+    end
+    local against = g.byVendor and string.format(L["a vendor pays %s"], FT.LotMoney(g.vendor)) or string.format(L["the usual price is %s"], FT.LotMoney(math.floor(g.usual + 0.5)))
+    local text = g.skipped > 0 and string.format(L["Most of what is listed is far too cheap: %s pcs from %s, %s."], FT.Num(g.skipped), FT.LotMoney(g.from), against)
+        or string.format(L["The cheapest lot is far too cheap: %s, %s. How many there are isn't known yet."], FT.LotMoney(g.from), against)
+    return text .. (empty and " " .. L["Set the price yourself."] or "")
+end
+
+-- what to watch out for at this price; severe: a reason to slow the click down; low: far too cheap, by the guard (T.Post)
+local function Warnings(e, unit, qty)
     local warns, severe = {}, false
-    if not (unit and unit > 0) then return warns, severe end
     local key = PK(e)
+    local g = key and FT.Owned.Guard(key) or nil
+    if not (unit and unit > 0) then
+        if g and g.most then warns[1] = FT.C("accent", Passed(g, true)) end
+        return warns, severe, false
+    end
     if not key then
         warns[#warns + 1] = FT.C("accent", L["This version hasn't been seen on the auction house yet: no price of it (another version's is another price)."])
-        return warns, severe
+        return warns, severe, false
     end
     local _, t, _, _, gone = FT.Price(key)
     local s = FT.An.Stats(key)
     local vendor = FT.VendorSell(e.id)
     local net = unit * (1 - FT.Cut())
-    if vendor and vendor > 0 and net < vendor then
-        warns[#warns + 1] = FT.C("down", string.format(L["Less than a vendor pays (%s each, no cut, no waiting)."], FT.Money(vendor, "short")))
+    -- far too cheap: said once, in what you would lose
+    local low = g ~= nil and unit < g.floor
+    if low then
+        local n, each = math.max(1, qty or 1), math.floor((g.usual or 0) + 0.5)
+        local got, usual, pays = Net(unit * n), Net(each * n), (g.vendor or 0) * n
+        if usual >= pays and unit < g.usual * g.share then
+            warns[#warns + 1] = FT.C("down", string.format(L["Far too cheap: you would get %s, at the usual price (%s each) %s."], FT.Money(got),
+                FT.LotMoney(each), FT.Money(usual)))
+        else
+            warns[#warns + 1] = FT.C("down", string.format(L["Far too cheap: you would get %s, a vendor pays %s at once."], FT.Money(got), FT.Money(pays)))
+        end
+        severe = true
+    end
+    if g and (g.most or g.price and not low) then warns[#warns + 1] = FT.C("accent", Passed(g)) end
+    -- (what follows goes by the lots that count)
+    s = FT.An.Selling(s, key)
+    local fair = s.fair
+    if low then -- (said)
+    elseif vendor and vendor > 0 and net < vendor then
+        warns[#warns + 1] = FT.C("down", string.format(L["Less than a vendor pays (%s each, no cut, no waiting)."], FT.LotMoney(vendor)))
         severe = true
     elseif vendor and vendor > 0 and net - vendor <= vendor * FT.DepositShare(nil, 1) then
-        warns[#warns + 1] = FT.C("accent", string.format(L["Hardly more than a vendor pays (%s each, no cut, no waiting)."], FT.Money(vendor, "short")))
+        warns[#warns + 1] = FT.C("accent", string.format(L["Hardly more than a vendor pays (%s each, no cut, no waiting)."], FT.LotMoney(vendor)))
     end
     -- it keeps coming back: what that cost, what a sale would bring over the vendor, and the next deposit
     local v = FT.An.ToVendor(key, s)
     if v and v.why == "back" then
         warns[#warns + 1] = FT.C("down", string.format(L["It came back unsold, times in a row: %d (up for %s h in all, deposits lost: %s). A sale would bring %s each over a vendor's price, one more deposit is %s: better to a vendor with it."],
-            v.back.n, FT.Num(math.floor(v.back.hours + 0.5)), (v.back.sure and "" or "~") .. FT.Money(v.back.lost, "short"),
-            FT.Money(math.floor(math.max(0, v.gain) + 0.5), "short"), FT.Money(math.floor(v.deposit + 0.5), "short")))
+            v.back.n, FT.Num(math.floor(v.back.hours + 0.5)), (v.back.sure and "" or "~") .. FT.LotMoney(v.back.lost),
+            FT.LotMoney(math.floor(math.max(0, v.gain) + 0.5)), FT.LotMoney(math.floor(v.deposit + 0.5))))
         severe = true
     end
-    if s.fair and unit < s.fair * 0.8 then
-        warns[#warns + 1] = FT.C("down", string.format(L["%s under the fair price (%s)."], (FT.Pct(1 - unit / s.fair, true):gsub("^%+", "")),
-            FT.Money(s.fair, "short")))
+    if fair and unit < fair * 0.8 and not low then
+        warns[#warns + 1] = FT.C("down", string.format(L["%s under the fair price (%s)."], (FT.Pct(1 - unit / fair, true):gsub("^%+", "")),
+            FT.LotMoney(math.floor(fair + 0.5))))
         severe = true
     end
     -- far above what buyers pay (TSM): the lots listed may all be dear, and none of them sell
     local paid = FT.An.PaidUnder(s, unit)
     if paid then
         warns[#warns + 1] = FT.C("accent", string.format(L["%.1f times what buyers pay on average in the region (~%s, TSM): it may not sell."],
-            unit / paid, FT.Money(paid, "short")))
+            unit / paid, FT.LotMoney(paid)))
     end
     -- your own lots: under them while nobody else is; over them, up to the others' (what comes first is yours too)
-    local m = not gone and FT.Owned.Market(key) or nil
+    local m = not gone and MarketOf(key, g) or nil
     if m and m.mine and unit < m.mine then
-        warns[#warns + 1] = FT.C("down", string.format(L["Under your own lot (%s), and nobody else is under it. At the same price this one sells first anyway."], FT.Money(m.mine, "short")))
+        warns[#warns + 1] = FT.C("down", string.format(L["Under your own lot (%s), and nobody else is under it. At the same price this one sells first anyway."], FT.LotMoney(m.mine)))
     elseif m and m.mine and unit > m.mine and not (m.low and unit > m.low) then
-        warns[#warns + 1] = FT.C("muted", string.format(L["The cheapest lot is your own (%s): it sells first, then this one."], FT.Money(m.mine, "short")))
+        warns[#warns + 1] = FT.C("muted", string.format(L["The cheapest lot is your own (%s): it sells first, then this one."], FT.LotMoney(m.mine)))
     end
     if m and m.low and unit > m.low then
-        warns[#warns + 1] = FT.C("accent", string.format(L["Dearer than the cheapest listing (%s): yours sells after it."], FT.Money(m.low, "short")))
+        warns[#warns + 1] = FT.C("accent", string.format(L["Dearer than the cheapest listing (%s): yours sells after it."], FT.LotMoney(m.low)))
     end
     if s.spike then
-        warns[#warns + 1] = FT.C("accent", string.format(L["A price jump right now (buyout?): the fair price is ~%s - it may not last."], FT.Money(s.fair, "short")))
+        warns[#warns + 1] = FT.C("accent", string.format(L["A price jump right now (buyout?): the fair price is ~%s - it may not last."], FT.LotMoney(s.fair)))
     elseif s.falling then
         warns[#warns + 1] = FT.C("down", string.format(L["The price is falling fast: %s vs its fair price."], FT.Pct(s.price / s.fair - 1, true)))
         severe = true
     end
     -- the competition: since the last check, and against what is usual
-    if s.dropped and not s.falling then
+    if s.dropped and not s.falling and not (g and g.price) then
         warns[#warns + 1] = FT.C("accent", string.format(L["The price went %s since the check %s: others undercut."], FT.Pct(s.sinceP, true), FT.Ago(s.prev.t)))
     end
     if s.flood then
@@ -538,7 +603,7 @@ local function Warnings(e, unit)
     if t and time() - t > 1800 then
         warns[#warns + 1] = FT.C("accent", string.format(L["The market prices are from %s: wait for the live update at the auction house."], FT.Ago(t)))
     end
-    return warns, severe
+    return warns, severe, low
 end
 
 function T.SetPrice(how)
@@ -570,7 +635,7 @@ local function Facts(e)
         s = FT.An.Stats(key)
     end
     if p and not gone then
-        f.best.value:SetText(FT.Money(p, "short"))
+        f.best.value:SetText(FT.LotMoney(p))
         local parts = {}
         -- the cheapest is yours: said in place of how many are listed (there is room for one)
         local m = FT.Owned.Market(key)
@@ -578,7 +643,7 @@ local function Facts(e)
             parts[#parts + 1] = FT.C("accent", m.low == m.mine and L["yours too"] or L["your lot"])
         elseif s.low then
             -- a cheaper lot or two that aren't the price (its age: no room)
-            parts[#parts + 1] = FT.C("accent", string.format(L["a lot at %s aside"], FT.Money(s.low, "short")))
+            parts[#parts + 1] = FT.C("accent", string.format(L["a lot at %s aside"], FT.LotMoney(s.low)))
             t = nil
         elseif listed then
             parts[#parts + 1] = FT.Num(listed) .. " " .. L["pcs"]
@@ -589,10 +654,11 @@ local function Facts(e)
         f.best.value:SetText(FT.C("dim", L["none listed"]))
         f.best.sub:SetText("")
     end
-    f.fair.value:SetText(s.fair and FT.Money(s.fair, "short") or FT.C("dim", "—"))
-    f.fair.sub:SetText(s.fair and L["of the last days"] or "")
+    local fair = key and FT.An.Selling(s, key).fair
+    f.fair.value:SetText(fair and FT.LotMoney(math.floor(fair + 0.5)) or FT.C("dim", "—"))
+    f.fair.sub:SetText(fair and L["of the last days"] or "")
     local vendor = FT.VendorSell(e.id)
-    f.vendor.value:SetText(vendor and vendor > 0 and FT.Money(vendor, "short") or FT.C("dim", "—"))
+    f.vendor.value:SetText(vendor and vendor > 0 and FT.LotMoney(vendor) or FT.C("dim", "—"))
     f.vendor.sub:SetText(vendor and vendor > 0 and L["no cut, no waiting"] or "")
     local sig, strength, reason = FT.An.SellSignal(s, key)
     f.badge:Set(sig, nil, strength)
@@ -632,7 +698,7 @@ function T.ShowForm(keep)
     local carry = FT.Carry.Get(e.id)
     if carry and carry.sell == FT.house and carry.unit and carry.target then
         parts[#parts + 1] = FT.C("accent", string.format(L["bought at %s for %s each: list at ~%s"], FT.House.Name(carry.buy),
-            FT.Money(math.floor(carry.unit + 0.5), "short"), FT.Money(math.floor(carry.target + 0.5), "short")))
+            FT.LotMoney(math.floor(carry.unit + 0.5)), FT.LotMoney(math.floor(carry.target + 0.5))))
     end
     f.sub:SetText(table.concat(parts, FT.C("dim", "  ||  ")))
     Facts(e)
@@ -683,7 +749,16 @@ function T.UpdateSummary()
     f.cut:SetText(cut and FT.Money(cut) or FT.C("dim", "—"))
     f.net:SetText(total and FT.C("up", FT.Money(total - cut)) or FT.C("dim", "—"))
 
-    f.warn:SetText(table.concat((Warnings(e, unit)), "\n"))
+    local warns, _, low = Warnings(e, unit, qty)
+    f.warn:SetText(table.concat(warns, "\n"))
+    -- far too cheap: the button says what it takes
+    if (f.tooLow or false) ~= low then
+        f.tooLow = low
+        f.post.style = UI.ButtonStyle(low and "down" or "primary")
+        f.post:SetLabel(low and L["Post: Shift+click"] or L["Post"])
+        f.post:FitText(40)
+        f.hint:SetText(low and L["Far too cheap: only with Shift held down."] or L["Post asks once more with everything before anything happens."])
+    end
 
     local never = FT.IsHidden(e.id)
     local can = FT.Sell.Possible() and unit and unit > 0 and qty > 0 and not FT.Sell.Busy() and not FT.Buy.Busy() and not never
@@ -692,6 +767,8 @@ function T.UpdateSummary()
         f.post:SetTip(L["Post"], L["You never sell this item: press Back on sale to post it."])
     elseif not FT.Sell.Possible() then
         f.post:SetTip(L["Post"], FT.House.Why(L["Talk to an auctioneer to sell."]))
+    elseif low then
+        f.post:SetTip(L["Post: Shift+click"], L["A price this low isn't posted by a plain click: hold Shift down and click, if that is what you want. Settings > Prices."])
     else
         f.post:SetTip(L["Post"], L["Post asks once more with everything before anything happens."])
     end
@@ -733,6 +810,13 @@ function T.Post()
     local dur = form.dur.value or FT.S.sellDuration or 2
     FT.Debug("sell: qty", qty, "unit", unit, "duration", dur)
     if not (unit and unit > 0 and qty > 0) then return end
+    local warnings, severe, low = Warnings(e, unit, qty)
+    -- far too cheap: not by a plain click, a soft sound instead (with Shift it is meant: no waiting then)
+    if low and not IsShiftKeyDown() then
+        FT.Debug("sell: far too cheap, no Shift")
+        pcall(PlaySound, (SOUNDKIT and SOUNDKIT.LFG_DENIED) or 17341)
+        return
+    end
     -- what the question shows comes from the slot itself (its link, its GUID)
     local link = C_Item and C_Item.GetItemLink and C_Item.GetItemLink(loc) or e.link
     local guid
@@ -740,10 +824,9 @@ function T.Post()
         local ok, g = pcall(C_Item.GetItemGUID, loc)
         if ok then guid = g end
     end
-    local warnings, severe = Warnings(e, unit)
     FT.Sell.Post({
         kind = kind, itemID = e.id, key = PK(e), loc = loc, guid = guid, qty = qty, unit = unit, duration = dur, link = link,
-        deposit = FT.Sell.Deposit(kind, e.id, loc, dur, qty), warnings = warnings, severe = severe,
+        deposit = FT.Sell.Deposit(kind, e.id, loc, dur, qty), warnings = warnings, severe = severe and not low, low = low,
         multi = kind ~= "commodity" and qty > 1,
     })
 end
@@ -885,13 +968,21 @@ end
 -- a live price (id), or the auction house opened or closed (nil)
 function T.OnLive(_, id)
     if state.view == "owned" then
-        if olist then olist:Refresh() end
+        -- who is cheaper now: told anew, not as it was when the page was opened
+        if olist then T.RefreshOwned() end
         local a = T.CurrentOwned()
         if a and (id == nil or id == a.itemID or id == FT.Owned.Key(a)) then T.ShowOwned() end
         return
     end
     local e = Current()
-    if list then list:Refresh() end
+    -- (the rows stay in their places)
+    for _, x in ipairs(entries) do
+        if id == nil or id == x.id or id == PK(x) then Priced(x) end
+    end
+    if list then
+        list:Refresh()
+        ShowWorth()
+    end
     if e and (id == nil or id == e.id or id == PK(e)) then
         Facts(e)
         if state.auto then T.SetPrice(nil) end
@@ -1005,8 +1096,8 @@ end
 function T.BuildOwnedList(panel)
     local cols = {
         UI.TypeSortColumn({ key = "name", title = L["Item"], width = "fill", sort = "name", make = NameCell, cellHeight = 24 }),
-        { key = "price", title = L["Yours"], width = 66, justify = "RIGHT", sort = "price" },
-        { key = "low", title = L["Lowest"], width = 66, justify = "RIGHT", sort = "low" },
+        { key = "price", title = L["Yours"], width = 84, justify = "RIGHT", sort = "price" },
+        { key = "low", title = L["Lowest"], width = 84, justify = "RIGHT", sort = "low" },
         { key = "time", title = L["Left"], width = 62, justify = "RIGHT", size = 11, sort = "time" },
     }
     ownSort = UI.ItemSorter("sell.owned", function(a) return a.itemID end, {
@@ -1038,14 +1129,14 @@ function T.BuildOwnedList(panel)
             local c = row.cells.name
             c.icon:SetItem(a.itemID)
             c.text:SetText(FT.LinkText(a.link, FT.Owned.Key(a)) .. (a.qty > 1 and FT.C("dim", " x" .. FT.Num(a.qty)) or ""))
-            row.cells.price:SetText(a.unit and FT.Money(a.unit, "short") or FT.C("dim", "—"))
+            row.cells.price:SetText(a.unit and FT.LotMoney(a.unit) or FT.C("dim", "—"))
             if a.sold then
                 row.cells.low:SetText("")
             elseif a.low then
-                row.cells.low:SetText(FT.C("down", FT.Money(a.low, "short")))
+                row.cells.low:SetText(FT.C("down", FT.LotMoney(a.low)))
             else
                 local p = OwnedLow(a)
-                row.cells.low:SetText(p and FT.C("up", FT.Money(p, "short")) or FT.C("dim", "—"))
+                row.cells.low:SetText(p and FT.C("up", FT.LotMoney(p)) or FT.C("dim", "—"))
             end
             local _, readAt = FT.Owned.List()
             row.cells.time:SetText(TimeLeft(a, readAt))
@@ -1226,11 +1317,11 @@ function T.ShowOwned()
     if not live and readAt then parts[#parts + 1] = string.format(L["as of %s"], FT.Ago(readAt)) end
     f.sub:SetText(table.concat(parts, FT.C("dim", "  ||  ")))
 
-    f.yours.value:SetText(a.unit and FT.Money(a.unit, "short") or "—")
-    f.yours.sub:SetText(a.unit and a.qty > 1 and string.format(L["all: %s"], FT.Money(a.unit * a.qty, "short")) or "")
+    f.yours.value:SetText(a.unit and FT.LotMoney(a.unit) or "—")
+    f.yours.sub:SetText(a.unit and a.qty > 1 and string.format(L["all: %s"], FT.LotMoney(a.unit * a.qty)) or "")
     local p, t, _, listed, gone = FT.Price(FT.Owned.Key(a))
     if p and not gone then
-        f.low.value:SetText(a.low and FT.C("down", FT.Money(p, "short")) or FT.Money(p, "short"))
+        f.low.value:SetText(a.low and FT.C("down", FT.LotMoney(p)) or FT.LotMoney(p))
         local bits = {}
         if listed then bits[#bits + 1] = FT.Num(listed) .. " " .. L["pcs"] end
         if t then bits[#bits + 1] = FT.Ago(t) end
@@ -1240,7 +1331,7 @@ function T.ShowOwned()
         f.low.sub:SetText("")
     end
     local s = FT.An.Stats(FT.Owned.Key(a))
-    f.fair.value:SetText(s.fair and FT.Money(s.fair, "short") or FT.C("dim", "—"))
+    f.fair.value:SetText(s.fair and FT.LotMoney(s.fair) or FT.C("dim", "—"))
     f.fair.sub:SetText(s.fair and L["of the last days"] or "")
 
     -- what it means
@@ -1248,7 +1339,9 @@ function T.ShowOwned()
         f.verdict:SetText(FT.C("up", L["Sold."]))
         f.advice:SetText("")
     elseif a.low then
-        f.verdict:SetText(FT.C("down", string.format(L["Undercut by %s (%s)."], FT.Money(a.unit - a.low, "short"), FT.Pct(a.low / a.unit - 1, true))))
+        local share = a.low / a.unit - 1
+        f.verdict:SetText(FT.C("down", string.format(L["Undercut by %s (%s)."], FT.LotMoney(a.unit - a.low),
+            share > -0.0005 and "<0.1%" or FT.Pct(share, true))))
         -- wait or post again: what is under yours against what sells in the time yours has left
         local advice = FT.Owned.Advice(a)
         local color = advice and ((advice.kind == "repost" and "down") or (advice.kind == "wait" and "up") or "muted") or "muted"

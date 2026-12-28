@@ -706,6 +706,8 @@ local function Build()
             newer.text:SetText(string.format(L["Update available: %s"], v))
             newer:SetWidth(math.ceil(newer.text:GetStringWidth()) + 12)
         end
+        -- (what the line says ends before the links: in a small window it is cut short there)
+        statusLeft:SetPoint("RIGHT", v and newer or support, "LEFT", -8, 0)
     end
     ShowNewer()
     FT.On("FT_NEWER_VERSION", ShowNewer)

@@ -25,8 +25,9 @@ above what buyers pay.
 - **Scanning** - *Full scan* (the whole auction house in seconds, any time; an optional deep scan reads every
   auction once every 15 minutes) and *My items* (order books of your recipe items, materials, watchlist and
   holdings). Whatever you look at yourself on the auction house is recorded too.
-- **One cheap lot isn't the price** - a few lots far under the rest are passed over; when a scan finds an item of yours
-  suddenly 40%+ cheaper, its order book is read first (or the price counts when it is still low an hour later).
+- **One cheap lot isn't the price** - a few lots far under the rest are left out of the price, the charts and the signals; when
+  a scan finds an item of yours suddenly 40%+ cheaper, its order book is read first. A **price alert** can wait for a quantity:
+  below 12s, at least 100 pieces.
 - **Live prices** - with the auction house open, the item you have open is searched again every 8 seconds.
   **More** on any chart opens the item in its own window with large charts and its order book.
 - **Price exchange** - ForeverTrading users in a guild or group share their scans: when your prices are more
@@ -36,11 +37,14 @@ above what buyers pay.
   the header switches whose prices you see. **Deals between the houses**: cheaper at one than the other sells it
   for - buy, carry it over, list it there, both cuts counted. A right click puts a deal on your **carry list**: at
   the other house the Sell page shows what you brought and what it cost.
-- **Trading** - at the auction house: buy from the order book, post from your bags (a suggested price that never
-  undercuts your own lots, the deposit, the cut, warnings, **TO VENDOR** where a vendor is the better buyer) and
+- **Trading** - at the auction house: buy from the order book (no dearer than the price you click), post from your bags (a suggested price that never
+  undercuts your own lots, the deposit, the cut, warnings, **TO VENDOR** where a vendor is the better buyer; if you
+  switch it on, a guard against baits and slips: nothing goes far under its usual price by a plain click) and
   watch **My auctions** (who undercut you, cancel) - every action confirmed with the exact numbers first; when you
   are undercut it says whether to wait or post again. Optionally ForeverTrading opens in place of the game's
   auction house window.
+- **Bags and bank** - each item's signal as a small badge on it, in Bagnon's windows too (off by default); buttons
+  at the bank put in what it already has some of, or go by the signals.
 - **What's new** once a version and a **tour** of the window (Settings > About, `/ft news`, `/ft tour`).
 
 Install: download the latest release (or this repository) into `Interface/AddOns/ForeverTrading`.
@@ -74,7 +78,7 @@ English (Settings > Language).
 2. Откройте окно каждой профессии хотя бы раз на каждом персонаже (или пусть Mastercraft их знает).
 3. Кнопка **Мои товары** — стаканы всех ваших предметов (по одному поиску на каждый, несколько минут); перед началом аддон спросит подтверждение.
 
-Изменения цены, лидеры роста и падения, сигналы и сделки появляются уже в первый день, со второго скана: пока аукцион сканировали мало дней, аддон требует меньше истории (в первый день вместо средней — цена последних часов). RSI — через 3+ дня цен. Если включён Auctionator, его прошлая история сразу заполняет графики.
+Изменения цены, лидеры роста и падения, сигналы и сделки появляются уже в первый день, со второго скана: пока аукцион сканировали мало дней, аддон требует меньше истории (в первый день вместо средней — цена последних часов). RSI — через 3+ дня цен (это показатель на странице предмета, сигналов он не даёт). Если включён Auctionator, его прошлая история сразу заполняет графики.
 
 ## Вкладки
 
@@ -82,8 +86,9 @@ English (Settings > Language).
 - **Крафт** — себестоимость (каждый материал по самой низкой цене: аукцион, торговец или свой крафт), выручка после комиссии аукциона, прибыль, маржа, риски, сигнал, сколько реально продаётся в день; графики цены предмета и прибыли за крафт (ноль посередине) за 30 дней и разбор материалов. **Очередь** — что купить сразу на несколько крафтов по самым выгодным ценам и сколько дней займёт продажа.
 - **Сигналы** — продавать сейчас / выгодно крафтить / выгодно закупать / держать и не крафтить, перебитые лоты и рискованные рецепты. **Сделки** — что выгодно купить прямо сейчас: дешевле, чем даст торговец, или сильно ниже справедливой цены на спокойном рынке.
 - **Портфель** — запасы всех персонажей сервера по рыночным ценам и их стоимость по дням. **Журнал сделок** — что вы реально купили, продали и заработали, по письмам аукциона.
-- **Продажа** — что у вас в сумках можно выставить: цена рынка и сигнал; форма выставления с подсказанной ценой (на 1 медь дешевле самой низкой), сроком, залогом, комиссией, итогом и предупреждениями; выставление — только после подтверждения, у аукциониста. Переключатель «Мои лоты» — ваши лоты: где вас перебили и стоит ли перевыставлять, сколько осталось, снять с аукциона.
-- **Настройки** — сканирование, живые цены, источники, обмен, пороги сигналов, хранение данных; «Убрать» — история предметов, которых не было на аукционе 30+ дней.
+- **Продажа** — что у вас в сумках можно выставить: цена рынка и сигнал; форма выставления с подсказанной ценой (как у самого дешёвого чужого лота; по желанию — с защитой от приманок и слишком дешёвой продажи), сроком, залогом, комиссией, итогом и предупреждениями; выставление — только после подтверждения, у аукциониста. Переключатель «Мои лоты» — ваши лоты: где вас перебили и стоит ли перевыставлять, сколько осталось, снять с аукциона.
+- **Сумки и банк** — по желанию («Настройки → Общие») маленькие значки сигналов прямо на предметах, в том числе в окнах Bagnon. Кнопка «Похожее в банк» в окне банка убирает из сумок всё, что там уже есть; ещё две включаются в настройках: убрать в банк всё с сигналом «ДЕРЖАТЬ» и забрать из него всё с сигналом «ПРОДАВАТЬ».
+- **Настройки** — сканирование, живые цены, источники, цены лотов до медной монеты, обмен, пороги сигналов, хранение данных; «Убрать» — история предметов, которых не было на аукционе 30+ дней.
 
 Три размера окна в шапке: компактное (только графики — без стакана и карточек), стандартное и на весь экран.
 
@@ -91,12 +96,12 @@ English (Settings > Language).
 
 | Сигнал | Условие (пороги меняются в настройках) |
 |---|---|
-| ПРОДАВАТЬ | цена выше средней за 14 дн. на 10%+ или RSI ≥ 70 |
+| ПРОДАВАТЬ | цена выше средней за 14 дн. на 10%+ |
 | ДЕРЖАТЬ | цена ниже средней на 10%+ — лучше подождать |
-| ПОКУПАТЬ | цена ниже медианы за 14 дн. на 15%+ или RSI ≤ 30. Если лотов намного больше обычного (завал), вместо этого СЛЕДИТЬ: цена может упасть ещё |
+| ПОКУПАТЬ | цена ниже медианы за 14 дн. на 15%+. Если лотов намного больше обычного (завал), вместо этого СЛЕДИТЬ: цена может упасть ещё |
 | КРАФТИТЬ | прибыль ≥ 20s и маржа ≥ 10%, предмет регулярно бывает на аукционе, цена не падает >10% за неделю |
 | СЛЕДИТЬ / РИСК / УБЫТОК | малая прибыль / редко продаётся или цена падает / крафт в минус |
-| Один дешёвый лот | несколько лотов намного дешевле остальных в цену не входят; если скан нашёл ваш предмет вдруг дешевле на 40%+, сначала читается его стакан (или цена учитывается, если через час она всё ещё низкая) |
+| Один дешёвый лот | до 3% выставленного и дешевле остального на 20%+ — в цену не входит (доля меняется в настройках); если скан нашёл ваш предмет вдруг дешевле на 40%+, сначала читается его стакан (или цена учитывается, если через час она всё ещё такая) |
 | Скачок / быстрое падение | цена выше справедливой на 50%+ (дешёвое скупили и перевыставили): прибыль и сигналы считаются по справедливой цене; ниже на 20%+ (конкуренты сбивают цену): крафт получает РИСК. Справедливая цена — медиана цен за последние дни без последнего часа, взвешенная по числу лотов, времени и свежести |
 
 ## Данные

@@ -124,7 +124,7 @@ end
 -- Thanks: { name, where the name is from - git: GitHub, curse: CurseForge, YT: YouTube... }
 function FT.Credits()
     return {
-        people = { { "nabokov93", "git" }, { "Dragoy", "git" }, { "limonlim", "git" } },
+        people = { { "nabokov93", "git" }, { "Dragoy", "git" }, { "limonlim", "git" }, { "MeyJase", "git" } },
         special = { { "Tyoma", "YT" }, { "kernelplv", "git" } },
     }
 end
@@ -179,7 +179,7 @@ function T.Build(p)
     local right = CreateFrame("Frame", nil, content)
 
     -- general
-    local g = Section(left, L["General"], 13)
+    local g = Section(left, L["General"], 15)
     local WIDE = 210 -- room for "By season:" and a holiday's name; the three under one another alike
     Choice(g, "lang", L["Language"], { { "auto", L["Game language"] }, { "ru", "Русский" }, { "en", "English" } },
         L["Takes effect after /reload."], function()
@@ -229,7 +229,11 @@ function T.Build(p)
         L["Talking to an auctioneer opens ForeverTrading; the game's window stays open behind it, unseen. The \"AH: online\" pill in the header brings it back for buying and selling (and Auctionator). Walking away: the terminal goes offline with the last known prices."])
     Check(g, "tooltip", L["Lines in item tooltips"], L["Price change, RSI, the signal and the craft profit of the item."])
     Check(g, "bagSignals", L["Signals on items in bags and bank"],
-        L["A small round badge in the corner of each item in your bags and bank that can go to the auction house: the Selling page's signal. A gold coin on green - sell (the price is high now), a pause sign on amber - hold (the price is low: better wait), a silver coin on grey - fair (near its average), a copper coin on red - to a vendor (the auction house brings no more, or it keeps coming back unsold). No badge on bound items, nor while an item's price history is too short."])
+        L["A small round badge in the corner of each item in your bags and bank that can go to the auction house: the Selling page's signal. A gold coin on green - sell (the price is high now), a pause sign on amber - hold (the price is low: better wait), a silver coin on grey - fair (near its average), a copper coin on red - to a vendor (the auction house brings no more, or it keeps coming back unsold). No badge on bound items, nor while an item's price history is too short. Bagnon's windows have them too."])
+    Check(g, "bankSame", L["Button at the bank: similar items in"],
+        L["A button in the bank's window: puts in everything from your bags that the bank already has some of, bound items too, filling started stacks first. Hover it to see what it will be before you click. The ammunition you shoot, soul shards, quest items and what you brought to sell at the other auction house stay in your bags. The button can be dragged anywhere, a right click brings it back."])
+    Check(g, "bankButtons", L["Buttons at the bank: HOLD in, SELL out"],
+        L["Two buttons in the bank's window. \"To the bank\" puts in everything from your bags that says HOLD, \"To the bags\" takes out everything that says SELL. Hover one to see what it will be before you click. Bound items and items you never sell stay where they are. The buttons can be dragged anywhere, a right click brings them back."])
     Check(g, "crateColors", L["Waylaid crates: each set's colour and cost"],
         L["In a waylaid crate's tooltip each set is coloured by what it costs - green the cheapest, orange up to a quarter dearer, red the rest, grey not known - with its cost after it: the cheapest way to get it (the auction house, a vendor or your craft)."])
     Check(g, "versionCheck", L["Tell me about new versions"],
@@ -261,7 +265,15 @@ function T.Build(p)
         end)
 
     -- prices
-    local pr = Section(left, L["Prices"], 4)
+    local pr = Section(left, L["Prices"], 8)
+    Check(pr, "lotCopper", L["Lots' prices to the copper"],
+        L["Order books, the Selling page, your auctions, undercuts and tooltips show a lot's price whole: 12g 34s 56c, not 12g 34s. One copper decides who sells first. Off: no copper from 1 gold on, no silver from 1000."])
+    Check(pr, "bookKeepQty", L["Order book: keep the quantity you typed"],
+        L["A click on a price in the order book puts all there is up to it into the buy box, and nothing dearer is bought. With this on a quantity you typed yourself stays: the click sets the highest price alone. Off by default."])
+    Check(pr, "lowGuard", L["Guard against selling far too cheap"],
+        L["Somebody puts up one piece for next to nothing, and whoever goes by the cheapest lot sells everything at that price. With this on, lots far under what the item usually costs, or bringing less than a vendor pays, are passed over when the Selling page fills in the price; when most of what is listed is that cheap, the price is left to you. A price that low is posted only by Shift+click. The sell signals leave such lots out too. Off by default."])
+    Number(pr, "lowBelow", L["Far too cheap: under the usual price by"], "%",
+        L["The usual price is the fair price. Should cheap lots have stood so long that it sank to them, it is what the days before and most of the lots listed now say."], false, 10, 95)
     Check(pr, "ahCut", L["Take the auction house cut off profits"],
         L["Craft profits, the Sell page, your auctions and the deals count what the auction house keeps of a sale: its cut as set below."])
     Number(pr, "cutFaction", L["Cut: your faction's auction house"], "%",
@@ -279,12 +291,14 @@ function T.Build(p)
         L["At the auction house: when an auction of yours is no longer the cheapest (your own other lots aside) - once per auction and price. Sell > My auctions tells whether to wait or post it again."])
 
     -- signals
-    local sg = Section(right, L["Signals"], 11)
+    local sg = Section(right, L["Signals"], 12)
     MoneyField(sg, "minProfit", L["Craft: minimum profit"], L["A recipe with less profit gets WATCH instead of CRAFT."])
     Number(sg, "minMargin", L["Craft: minimum margin"], "%", nil, false, 0, 500)
     Number(sg, "sellAbove", L["Sell when the price is above average by"], "%", nil, false, 1, 500)
     Number(sg, "buyBelow", L["Buy when the price is below the median by"], "%", nil, false, 1, 95)
     Choice(sg, "avgDays", L["Average over"], { { 7, L["7 days"] }, { 14, L["14 days"] }, { 30, L["30 days"] } })
+    Choice(sg, "fewLots", L["Cheap lots that aren't the price: up to"], { { 0, L["Off"] }, { 1, "1%" }, { 3, "3%" }, { 5, "5%" }, { 10, "10%" } },
+        L["Somebody lists a piece or two for next to nothing: they aren't what the item costs. Up to so much of what is listed, more than 20% cheaper than the rest, is left out of the price, the charts, the signals and the crafts. When a scan finds an item of yours 40% cheaper all at once, its order book is read first, or it counts once it is still that low an hour later. Good deals and price alerts go by the cheapest lots all the same. Off: the cheapest lot is the price. Counts from the next prices on."])
     Check(sg, "spikeGuard", L["Don't trust buyouts"],
         L["Someone bought out the cheap lots and listed them far higher: the lowest price then says little. The fair price is the median of the prices of the last days up to an hour ago, each weighted by how many were listed at it and how recent it is. When the price is far above it, profits and signals count the fair price."])
     Choice(sg, "spikeAbove", L["Jump: above the fair price by"], { { 30, "30%" }, { 50, "50%" }, { 100, "100%" }, { 200, "200%" } })
